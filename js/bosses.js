@@ -306,7 +306,7 @@ const JUDGEMENT_MOVES = {
 };
 
 const BOSS_KITS = {
-  /* Flowery — vines, flowers, and the slam. */
+  /* The Forest Guardian (once "Flowery") — vines, flowers, and the slam. */
   flora: {
     gap: [2.0, 1.6, 1.25],
     moves: {

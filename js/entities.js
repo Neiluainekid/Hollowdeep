@@ -161,7 +161,7 @@ class Player {
     this.rehideMul = 1;
     this.ambushMul = 1;
     this.smokeMul = 1;
-    this.rootT = 0;                      // held in place by Flowery's vines
+    this.rootT = 0;                      // held in place by the Forest Guardian's vines
     this.prejudgedT = 0;                 // Judgement's mark: +30% damage taken
     this.ward = 0;                       // the Glass Saint's ward: hits absorbed
     this.energyDebt = null;              // a missed ricochet: 100 stamina, back in 1s
@@ -305,6 +305,58 @@ class Player {
     game.audio.smokeBomb();
   }
 
+  /* Update 4.1: Ambush Mode's heavy. Held to full power, it is a Flash Slash:
+     you blink through five to ten enemies near you and each takes one blow
+     that ends it — ordinary and elite alike. Minibosses and bosses are not
+     touched. Anything short of a full charge fizzles. */
+  flashSlash(game, power) {
+    const fs = this.cls.flash;
+    const cd = this.minionCds.flash || 0;
+    if (cd > 0) {
+      game.fx.text(this.x, this.y - 30, `flash slash in ${Math.ceil(cd)}s`, '#8fa0b8', 12);
+      return;
+    }
+    if (power < 1) {
+      game.fx.text(this.x, this.y - 30, 'hold it to full power', '#8fa0b8', 12);
+      return;
+    }
+    const want = U.randi(fs.min, fs.max + 1);
+    const near = game.enemyHash.query(this.x, this.y, fs.range, [])
+      .filter(e => !e.dead && e.targetable && !e.isHeavyweight
+        && U.dist(this.x, this.y, e.x, e.y) < fs.range && game.dungeon.lineOfSight(this.x, this.y, e.x, e.y))
+      .sort((a, b) => U.dist2(this.x, this.y, a.x, a.y) - U.dist2(this.x, this.y, b.x, b.y))
+      .slice(0, want);
+    // Heavyweights in reach are shown to be untouched, so it never reads as a miss.
+    for (const e of game.enemyHash.query(this.x, this.y, fs.range, [])) {
+      if (!e.dead && e.isHeavyweight && U.dist(this.x, this.y, e.x, e.y) < fs.range) {
+        game.fx.text(e.x, e.y - e.radius - 30, 'UNAFFECTED', '#8fa0b8', 14);
+      }
+    }
+    if (!near.length) {
+      game.fx.text(this.x, this.y - 30, 'nothing to cut', '#8fa0b8', 12);
+      return;
+    }
+    this.minionCds.flash = fs.cooldown;
+    this.iframes = Math.max(this.iframes, 0.5);
+    let px = this.x, py = this.y;
+    for (const e of near) {
+      game.zap(px, py, e.x, e.y, '#d8ccff');
+      game.fx.spark(e.x, e.y, { count: 16, color: ['#ffffff', '#b8a8ff'], speedMax: 260, lifeMax: 0.4, sizeMax: 4 });
+      game.fx.text(e.x, e.y - e.radius - 26, 'SLASHED', '#d8ccff', 15);
+      // One blow, and it is enough — even through an Ironclad's shield.
+      e.takeDamage(e.hp * 4 + 10, game, px, py, 300, true, 'player');
+      px = e.x; py = e.y;
+    }
+    game.zap(px, py, this.x, this.y, '#ffffff');
+    game.fx.ring(this.x, this.y, 60, '#b8a8ff', 40);
+    game.fx.addFlash('#ffffff', 0.35);
+    game.fx.addShake(12);
+    game.impactFreeze(0.08);
+    game.fx.text(this.x, this.y - 48, `FLASH SLASH ×${near.length}`, '#ffffff', 20);
+    game.audio.punch(true);
+    game.audio.vanish();
+  }
+
   get speedMul() {
     const mode = this.slotDef && this.slotDef.speedMul ? this.slotDef.speedMul : 1;
     return this.moveMul * (1 + this.equipSpeed) * mode;
@@ -342,6 +394,26 @@ class Player {
     return item ? item.mod : null;
   }
   get slotDef() { return this.loadout ? Seq.get(this.loadout.options, this.slot) : null; }
+
+  /* Update 4.1: a loadout slot can bring its own heavy (the Ninja's Flash
+     Slash) with its own charge time and cooldown, and its own primary rate
+     (the Mage's ice barrage). These fall back to the class's. */
+  get heavyChargeTime() {
+    const s = this.slotDef;
+    return s && s.chargeTime ? s.chargeTime : this.cls.heavy.chargeTime;
+  }
+  get heavyCdKey() {
+    const s = this.slotDef;
+    return s && s.heavyCdKey ? s.heavyCdKey : this.cls.heavyCdKey || null;
+  }
+  get heavyLabel() {
+    const s = this.slotDef;
+    return s && s.heavyName ? s.heavyName : this.cls.heavy.name;
+  }
+  get primaryLabel() {
+    const s = this.slotDef;
+    return s && s.primaryName ? s.primaryName : this.cls.primary.name;
+  }
 
   cycleSlot(dir = 1) {
     if (!this.loadout) return null;
@@ -751,7 +823,7 @@ class Player {
       this.chargeT += dt;
       if (this.chargeT > 0.12 && Math.random() < dt * 34) {
         const a = U.rand(0, Math.PI * 2);
-        const d = 34 * (1 - Math.min(1, this.chargeT / this.cls.heavy.chargeTime));
+        const d = 34 * (1 - Math.min(1, this.chargeT / this.heavyChargeTime));
         game.fx.particles.push({
           x: this.x + Math.cos(a) * d + 18, y: this.y + Math.sin(a) * d,
           vx: -Math.cos(a) * 70, vy: -Math.sin(a) * 70,
@@ -778,7 +850,8 @@ class Player {
     const a = this.cls.primary;
     const cost = a.cost * this.costMul;
     if (cost > 0 && !this.spendEnergy(cost)) return;
-    this.attackCd = a.cd * this.cooldownScale;
+    const s = this.slotDef;
+    this.attackCd = (s && s.primaryCd ? s.primaryCd : a.cd) * this.cooldownScale;
     this.facing = this.aim;
     this.cls.onPrimary(this, game);
     if (this.cls.ambush) this.reveal();     // striking gives you away
@@ -786,7 +859,7 @@ class Player {
 
   releaseHeavy(game) {
     const h = this.cls.heavy;
-    const power = U.clamp(this.chargeT / h.chargeTime, 0.35, 1);
+    const power = U.clamp(this.chargeT / this.heavyChargeTime, 0.35, 1);
     const cost = h.cost * power * this.costMul;
     if (this.energy < cost) {
       game.fx.text(this.x, this.y - 26, 'no ' + this.cls.energyName.toLowerCase(), '#8fa0b8', 12);
@@ -1214,7 +1287,11 @@ class Projectile {
   }
 
   applyEffect(e, game) {
-    if (this.effect === 'chill') {
+    if (this.effect === 'frost') {
+      // An ice spike: a light chill, no brain-freeze lottery (there are 20 a second).
+      e.chill = Math.max(e.chill, 1.6);
+      if (Math.random() < 0.3) game.fx.spark(e.x, e.y, { count: 2, color: ['#dff1ff'], speedMax: 70, lifeMax: 0.25, sizeMax: 2 });
+    } else if (this.effect === 'chill') {
       e.chill = Math.max(e.chill, 3);
       game.fx.spark(e.x, e.y, {
         count: 6, color: ['#a9dcff', '#ffffff'], speedMax: 90, lifeMax: 0.4, sizeMax: 3,
@@ -1574,6 +1651,13 @@ const ENEMY_TYPES = {
         wind: 0.34, active: 0.13, recover: 0.3, damage: 20, cd: 1.1, lunge: 400 },
       { id: 'haymaker', kind: 'red', shape: 'melee', range: 92, reach: 70, arc: 1.7,
         wind: 0.6, active: 0.17, recover: 0.7, damage: 34, cd: 4.5, lunge: 340 },
+      // Update 4.1: provoked, he fights like he does on your side.
+      { id: 'starfall', kind: 'red', shape: 'barrage', range: 520, wind: 0.7, active: 0.1, recover: 0.6,
+        damage: 26, cd: 7, barrage: { pattern: 'scatter', count: 5, spread: 150, radius: 62, delay: [0.9, 0.12], style: 'shell', color: '#8fd4ff' } },
+      { id: 'cometDash', kind: 'red', shape: 'charge', range: 380, minRange: 130,
+        wind: 0.6, active: 0.4, recover: 0.6, damage: 30, cd: 5.5, chargeSpeed: 760 },
+      { id: 'gravSlam', kind: 'blue', shape: 'nova', range: 150, reach: 140, arc: Math.PI * 2,
+        wind: 0.65, active: 0.1, recover: 0.6, damage: 24, cd: 6, color: '#b8a8ff' },
     ],
     trialAttacks: [
       { id: 'jab', kind: 'blue', shape: 'melee', range: 84, reach: 62, arc: 1.8,
@@ -1605,7 +1689,7 @@ const ENEMY_TYPES = {
     title: 'Predicament King',
   },
   flowery: {
-    name: 'Flowery', hp: 100000, speed: 40, radius: 40, xp: 700, gold: 500,
+    name: 'The Forest Guardian', hp: 100000, speed: 40, radius: 40, xp: 700, gold: 500,
     ai: 'boss', color: '#7fd66a', dark: '#264a1c', boss: true,
     bossDmgMul: 1.5, palette: 'flora',
     title: 'The Bloom That Watches',
@@ -1903,6 +1987,15 @@ class Enemy {
      damage rings key off it), 'dot' for damage-over-time ticks. */
   takeDamage(n, game, srcX, srcY, knock = 0, crit = false, src = null) {
     if (this.dead) return;
+    // Update 4.1: the Twins share one life — hit either and the chain carries it.
+    if (this.linkTo) {
+      const l = this.linkTo;
+      if (l.dead) return;
+      this.flash = 0.13;
+      l.takeDamage(n, game, srcX, srcY, 0, crit, src);
+      this.hp = l.hp; this.maxHp = l.maxHp;
+      return;
+    }
     if (this.hexT > 0) n *= 1 + this.hexAmt;
     if (src === 'player' && this.isHeavyweight && game.player.bossDmg) n *= 1 + game.player.bossDmg;
     // Hit John Space once — neutral or mid-trial — and the arrangement is over.
@@ -2011,6 +2104,13 @@ class Enemy {
       game.toast('The Cursed Totem drops back into your bag. Keep it off your friends.', 4);
     }
 
+    // The other brother goes down with the chain.
+    if (this.twin && !this.twin.dead) {
+      const t = this.twin;
+      t.dead = true;
+      game.fx.spark(t.x, t.y, { count: 70, color: [t.def.color, t.def.dark, '#ffffff'], speedMax: 380, lifeMax: 0.85, sizeMax: 6 });
+      game.fx.ring(t.x, t.y, t.radius, t.def.color, 40);
+    }
     if (this.def.boss) game.onBossDefeated();
   }
 
@@ -2019,6 +2119,8 @@ class Enemy {
   update(dt, game) {
     const p = game.player;
     const dun = game.dungeon;
+    // A chained twin mirrors his brother's life (and so his phase).
+    if (this.linkTo) { this.hp = this.linkTo.hp; this.maxHp = this.linkTo.maxHp; }
     this.flash = Math.max(0, this.flash - dt);
     this.stun = Math.max(0, this.stun - dt);
     this.stagger = Math.max(0, this.stagger - dt);
@@ -2322,6 +2424,20 @@ class Enemy {
           game.audio.explode();
           return { ax: 0, ay: 0 };
         }
+        // Update 4.1: some charges leave fire behind them (Thrall's dragon).
+        if (def.trail) {
+          a.trailT = (a.trailT || 0) - dt;
+          if (a.trailT <= 0) {
+            a.trailT = 0.09;
+            game.zones.push(new Zone('goo', this.x, this.y, {
+              radius: def.trail.radius || 46, life: def.trail.life || 5, tickEvery: 0.5,
+              damage: (def.trail.damage || 3) * this.dmgScale, power: 1, hostile: true, tint: 'fire',
+            }));
+            if (def.trail.spray && Math.random() < 0.55) {
+              this.shoot(game, a.angle + U.rand(-0.7, 0.7), { damage: def.trail.spray, speed: 380, radius: 6, color: '#ff8a3c' }, 1, 'blue');
+            }
+          }
+        }
         // A charge connects on contact rather than at a fixed instant.
         if (!a.hit && U.dist(this.x, this.y, p.x, p.y) < this.radius + p.radius + 4) {
           a.hit = true;
@@ -2348,6 +2464,8 @@ class Enemy {
     if (def.shape === 'barrage') { this.fireBarrage(game, def, p); return; }
     if (def.shape === 'beams') { this.fireBeams(game, def, p); return; }
     if (def.shape === 'summon') { this.summonHelp(game, def.summon); return; }
+    // Update 4.1 shapes (shockwaves, the Luminescence's flood) live in bosses2.js.
+    if (ENEMY_SHAPES[def.shape]) { ENEMY_SHAPES[def.shape].call(this, game, def, p); return; }
     if (def.shape === 'shot') {
       const n = def.count || 1;
       const color = def.shot.color || BOSS_SHOT_COLOR[this.def.palette] || '#ffffff';
@@ -2405,7 +2523,8 @@ class Enemy {
     // Read the angle first: a successful parry staggers us inside takeHit,
     // which clears `this.atk` before we get back here.
     const angle = this.atk ? this.atk.angle : U.angle(this.x, this.y, p.x, p.y);
-    const result = p.takeHit(def.damage * this.dmgScale, game, {
+    // `flat` attacks hit for exactly their number (the Twins' earthquake).
+    const result = p.takeHit(def.flat ? def.damage : def.damage * this.dmgScale, game, {
       x: this.x, y: this.y, kind: def.kind, source: this,
     });
     if (result !== 'parry' && def.id === 'chain') this.chain = null;
@@ -2447,6 +2566,8 @@ class Enemy {
       game.fx.addShake(16);
       game.bossSay(this, newPhase === 2 ? 'phase2' : 'phase3');
       game.audio.roar();
+      const k0 = BOSS_KITS[this.def.palette];
+      if (k0 && k0.onPhase) k0.onPhase(this, newPhase, game);
     }
 
     // Update 4.0: every named boss now runs its own kit (js/bosses.js).
@@ -2635,9 +2756,11 @@ class Enemy {
       if (kit.closeMove && d < 170 && U.chance(0.55)) {
         this.combo = [kit.closeMove];
       } else {
-        const pool = kit.combos
-          .concat(this.phase >= 2 && kit.phase2 ? kit.phase2 : [])
-          .concat(this.phase >= 3 && kit.phase3 ? kit.phase3 : []);
+        // A kit can also swap its whole moveset per phase (Thrall dismounts).
+        const pool = kit.phasePools ? Seq.get(kit.phasePools, Seq.clampTo(kit.phasePools, this.phase))
+          : kit.combos
+            .concat(this.phase >= 2 && kit.phase2 ? kit.phase2 : [])
+            .concat(this.phase >= 3 && kit.phase3 ? kit.phase3 : []);
         this.combo = U.pick(pool).slice();
         // Later phases tack an extra light hit onto the front.
         if (this.phase >= 2 && kit.opener) this.combo.unshift(U.pick(kit.opener));

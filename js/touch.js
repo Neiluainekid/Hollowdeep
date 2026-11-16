@@ -7,12 +7,21 @@
    Layout (landscape):
      left half      a floating MOVE stick — put your thumb down anywhere
      right half     a floating AIM stick — push it and you attack that way
-     right cluster  HEAVY (hold to charge, drag to aim) · DASH · PARRY ·
-                    ABILITY (tap to cycle, hold and drag to pick) · USE
-     top right      inventory · map · pause · fullscreen (Platform binds
-                    that one on click: a touch press does not count as the
-                    gesture the Fullscreen API demands, the release does)
-     rhythm break   four arrow pads replace W A S D
+     right cluster  ATTACK (hold: hits whatever you are locked on to) ·
+                    HEAVY (hold to charge, drag to aim) · DASH · PARRY ·
+                    LOCK (switch target) · ABILITY (tap to cycle, hold and
+                    drag to pick) · USE (lights up when there is something)
+     top right      inventory · map · lock-on crosshair on/off · pause ·
+                    fullscreen (Platform binds that one on click: a touch
+                    press does not count as the gesture the Fullscreen API
+                    demands, the release does)
+     rhythm break   one big PARRY pad — tap it on the beat
+
+   Update 4.1: lock-on. Without the aim stick you aim at a locked target,
+   which sticks until it dies or leaves sight instead of flicking to
+   whatever is nearest each frame, and it wears a crosshair so you know
+   which one it is. LOCK cycles to the next; the ⌖ button turns the
+   crosshair (and the sticky lock) off and on, and is remembered.
 
    Touch mode turns itself on with the first touch and back off the moment a
    real mouse moves or a key is pressed, so a touchscreen laptop can use both
@@ -29,6 +38,10 @@ class TouchControls {
     this.ability = null;   // { id, ox, oy, dx, dy, t }
     this.aimDir = 0;
     this.aimDist = 220;
+    this.attackHeld = null;   // pointer id holding ATTACK
+    this.lockTarget = null;
+    this.lockOn = true;
+    try { this.lockOn = localStorage.getItem('hollowdeep.lockon') !== 'off'; } catch { /* private mode */ }
     this.build();
     this.bindModeSwitch();
   }
@@ -45,23 +58,23 @@ class TouchControls {
       <div class="stick" id="stickMove"><div class="knob"></div></div>
       <div class="stick" id="stickAim"><div class="knob"></div></div>
       <div class="tcluster">
-        <button class="tb tb-heavy" data-act="heavy"><span>HEAVY</span></button>
-        <button class="tb tb-dash" data-act="dash"><span>DASH</span></button>
-        <button class="tb tb-parry" data-act="parry"><span>PARRY</span></button>
+        <button class="tb tb-attack" data-act="attack"><b>⚔</b><span id="tbAttackName">ATTACK</span></button>
+        <button class="tb tb-heavy" data-act="heavy"><b>✦</b><span id="tbHeavyName">HEAVY</span></button>
+        <button class="tb tb-dash" data-act="dash"><b>»</b><span>DASH</span></button>
+        <button class="tb tb-parry" data-act="parry"><b>⛨</b><span>PARRY</span></button>
+        <button class="tb tb-lock" data-act="lock"><b>⌖</b><span>LOCK</span></button>
         <button class="tb tb-ability" data-act="ability"><span id="tbAbilityIcon">R</span></button>
-        <button class="tb tb-use" data-act="use"><span>USE</span></button>
+        <button class="tb tb-use" data-act="use"><b>✋</b><span>USE</span></button>
       </div>
       <div class="ttop">
         <button class="ts" data-act="inventory" title="Inventory">🎒</button>
         <button class="ts" data-act="map" title="Map">🗺</button>
+        <button class="ts ts-lock" data-act="lockToggle" title="Lock-on crosshair">⌖</button>
         <button class="ts" data-act="pause" title="Pause">❚❚</button>
         <button class="ts" data-fullscreen title="Fullscreen (F)">⛶</button>
       </div>
       <div class="trhythm hidden" id="touchRhythm">
-        <button class="tr" data-key="KeyW">▲<i>W</i></button>
-        <button class="tr" data-key="KeyA">◀<i>A</i></button>
-        <button class="tr" data-key="KeyS">▼<i>S</i></button>
-        <button class="tr" data-key="KeyD">▶<i>D</i></button>
+        <button class="tr tr-parry" data-key="Parry">⛨<i>PARRY ON THE BEAT</i></button>
       </div>`;
     document.getElementById('stage').appendChild(root);
 
@@ -75,6 +88,11 @@ class TouchControls {
     this.stickAim = root.querySelector('#stickAim');
     this.rhythmPad = root.querySelector('#touchRhythm');
     this.abilityIcon = root.querySelector('#tbAbilityIcon');
+    this.attackName = root.querySelector('#tbAttackName');
+    this.heavyName = root.querySelector('#tbHeavyName');
+    this.btn = {};
+    for (const b of root.querySelectorAll('[data-act]')) this.btn[b.dataset.act] = b;
+    this.btn.lockToggle.classList.toggle('off', !this.lockOn);
 
     root.querySelector('.tz-move').addEventListener('pointerdown', e => this.stickDown(e, 'move'));
     root.querySelector('.tz-aim').addEventListener('pointerdown', e => this.stickDown(e, 'aim'));
@@ -149,7 +167,17 @@ class TouchControls {
     if (g.cinematic) { g.skipCinematic(); return; }
     el.classList.add('down');
     setTimeout(() => el.classList.remove('down'), 140);
+    // During the rhythm break the parry button is the beat, too.
+    if (act === 'parry' && g.rhythm && !g.rhythm.done) { g.rhythmKey('Parry'); return; }
     switch (act) {
+      case 'attack':
+        this.capture(e);
+        this.attackHeld = e.pointerId;
+        el.classList.add('held');
+        g.input.lPressed = true;
+        break;
+      case 'lock': this.cycleLock(); break;
+      case 'lockToggle': this.toggleLock(); break;
       case 'heavy':
         this.capture(e);
         this.heavy = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0, el };
@@ -211,10 +239,76 @@ class TouchControls {
       this.ability = null;
       g.closeRoulette();
     }
+    if (this.attackHeld === e.pointerId) {
+      this.attackHeld = null;
+      this.btn.attack.classList.remove('held');
+    }
+  }
+
+  /* ---------------- lock-on ---------------- */
+
+  validLock(e, p) {
+    const g = this.game;
+    return e && !e.dead && !e.neutral && !e.trial && e.targetable !== false
+      && U.dist(p.x, p.y, e.x, e.y) < 560 && g.dungeon.lineOfSight(p.x, p.y, e.x, e.y);
+  }
+
+  // The enemies you could lock on to, nearest first.
+  lockCandidates(p) {
+    const g = this.game;
+    return g.enemyHash.query(p.x, p.y, 560, [])
+      .filter(e => this.validLock(e, p))
+      .sort((a, b) => U.dist2(p.x, p.y, a.x, a.y) - U.dist2(p.x, p.y, b.x, b.y));
+  }
+
+  cycleLock() {
+    const p = this.game.player;
+    if (!p) return;
+    const list = this.lockCandidates(p);
+    if (!list.length) { this.lockTarget = null; return; }
+    const i = list.indexOf(this.lockTarget);
+    this.lockTarget = list[(i + 1) % list.length];
+    this.game.audio.blip(1100, 0.05, 0.05, 'triangle');
+  }
+
+  toggleLock() {
+    this.lockOn = !this.lockOn;
+    try { localStorage.setItem('hollowdeep.lockon', this.lockOn ? 'on' : 'off'); } catch { /* fine */ }
+    this.btn.lockToggle.classList.toggle('off', !this.lockOn);
+    if (!this.lockOn) this.lockTarget = null;
+    this.game.toast(`Lock-on crosshair ${this.lockOn ? 'on' : 'off'}`, 1.6);
+  }
+
+  /* The crosshair over the locked enemy, in world space (Game.renderFrame). */
+  drawCrosshair(ctx, time) {
+    const e = this.lockTarget;
+    if (!this.active || !this.lockOn || !e || e.dead) return;
+    const r = e.radius + 10;
+    const spin = time * 1.6;
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.strokeStyle = '#ff5a3c';
+    ctx.shadowBlur = 10; ctx.shadowColor = '#ff5a3c';
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.rotate(spin);
+    ctx.lineWidth = 3;
+    for (let k = 0; k < 4; k++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(r - 6, 0); ctx.lineTo(r + 9, 0); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.fillStyle = '#ff5a3c';
+    ctx.beginPath(); ctx.arc(e.x, e.y, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
 
   releaseAll() {
     const g = this.game;
+    this.attackHeld = null;
+    if (this.btn) this.btn.attack.classList.remove('held');
     this.move = this.aim = this.heavy = this.ability = null;
     g.input.left = g.input.right = g.input.up = g.input.down = 0;
     g.input.mouseL = g.input.mouseR = false;
@@ -260,14 +354,19 @@ class TouchControls {
       // Push further to throw further (meteors, grenades, vines).
       this.aimDist = 110 + U.clamp(Math.hypot(stick.dx, stick.dy) / 60, 0, 1) * 300;
     } else {
-      const foe = g.enemyHash.nearest(p.x, p.y, 460,
-        e => !e.dead && !e.neutral && !e.trial && g.dungeon.lineOfSight(p.x, p.y, e.x, e.y));
+      // Sticky lock: keep the target you have until it dies or leaves sight.
+      let foe = this.lockOn && this.validLock(this.lockTarget, p) ? this.lockTarget : null;
+      if (!foe) {
+        foe = g.enemyHash.nearest(p.x, p.y, 460,
+          e => !e.dead && !e.neutral && !e.trial && g.dungeon.lineOfSight(p.x, p.y, e.x, e.y));
+        this.lockTarget = this.lockOn ? foe : null;
+      }
       if (foe) {
         this.aimDir = U.angle(p.x, p.y, foe.x, foe.y);
         this.aimDist = U.dist(p.x, p.y, foe.x, foe.y);
       }
     }
-    g.input.mouseL = !!(a && Math.hypot(a.dx, a.dy) > 18);
+    g.input.mouseL = !!(a && Math.hypot(a.dx, a.dy) > 18) || this.attackHeld !== null;
     g.mouse.x = p.x - g.cam.x + Math.cos(this.aimDir) * this.aimDist;
     g.mouse.y = p.y - g.cam.y + Math.sin(this.aimDir) * this.aimDist;
   }
@@ -289,8 +388,39 @@ class TouchControls {
       this._rhythm = rhythm;
       this.rhythmPad.classList.toggle('hidden', !rhythm);
     }
-    const slot = g.player && g.player.slotDef;
+    const p = g.player;
+    const slot = p && p.slotDef;
     const icon = slot ? slot.icon : 'R';
     if (this._icon !== icon) { this._icon = icon; this.abilityIcon.textContent = icon; }
+    if (!p) return;
+    // Labels follow the loadout (Ice Barrage, Flash Slash...).
+    const an = p.primaryLabel.toUpperCase(), hn = p.heavyLabel.toUpperCase();
+    if (this._an !== an) { this._an = an; this.attackName.textContent = an; }
+    if (this._hn !== hn) { this._hn = hn; this.heavyName.textContent = hn; }
+    // Cooldown sweeps on the buttons, so you never tap a dead one.
+    const mob = p.cls.mobility;
+    const dashCd = p.dashLockT > 0 ? 1 : p.mobCd > 0 ? p.mobCd / (mob.cd * p.mobCdMul) : 0;
+    const dashEmpty = p.energy < mob.cost * p.mobCostMul;
+    this.setCd('dash', dashCd, dashEmpty);
+    const hk = p.heavyCdKey;
+    const hcd = hk ? (p.minionCds[hk] || 0) : 0;
+    const hmax = hk === 'smoke' ? p.cls.smoke.cooldown : hk === 'flash' ? p.cls.flash.cooldown : 1;
+    this.setCd('heavy', hk ? hcd / hmax : 0, false);
+    this.setCd('parry', p.parryCd > 0 ? 0.5 : 0, false);
+    // USE glows only when there is something to use.
+    const can = !!(g.nearbyProp() || g.nearbyJohn());
+    if (this._use !== can) { this._use = can; this.btn.use.classList.toggle('ready', can); }
+    const locked = !!(this.lockOn && this.lockTarget && !this.lockTarget.dead);
+    if (this._locked !== locked) { this._locked = locked; this.btn.lock.classList.toggle('ready', locked); }
+  }
+
+  setCd(act, frac, empty) {
+    const k = `${act}:${Math.round(U.clamp(frac, 0, 1) * 20)}:${empty}`;
+    if (this['_cd' + act] === k) return;
+    this['_cd' + act] = k;
+    const el = this.btn[act];
+    el.style.setProperty('--cd', `${Math.round(U.clamp(frac, 0, 1) * 360)}deg`);
+    el.classList.toggle('cooling', frac > 0);
+    el.classList.toggle('empty', !!empty);
   }
 }

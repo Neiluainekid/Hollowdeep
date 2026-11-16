@@ -307,6 +307,14 @@ class Minion {
 /* ZONES — Mage ground effects                                       */
 /* ================================================================= */
 
+/* Update 4.1: what a tornado becomes as they merge. F3 covers 30×30 tiles. */
+const TORNADO_SCALE = [
+  { radius: 44, damage: 10 },
+  { radius: 120, damage: 25 },
+  { radius: 260, damage: 55 },
+  { radius: 34 * 15, damage: 120 },
+];
+
 class Zone {
   constructor(kind, x, y, opts = {}) {
     Object.assign(this, {
@@ -320,15 +328,16 @@ class Zone {
   }
 
   update(dt, game) {
+    if (this.dead) return;           // merged into another tornado this frame
     this.life -= dt;
     this.age += dt;
     if (this.life <= 0) { this.onEnd(game); this.dead = true; return; }
 
-    if (this.kind === 'plant') { this.updatePlant(dt, game); return; }
+    if (this.kind === 'plant') { this.recoil = Math.max(0, (this.recoil || 0) - dt); this.updatePlant(dt, game); return; }
     // The Blizzard rides with whoever cast it.
     if (this.follow && !this.follow.dead) { this.x = this.follow.x; this.y = this.follow.y; }
 
-    if (this.kind === 'tornado') this.steerTornado(dt, game);
+    if (this.kind === 'tornado') { this.mergeTornado(game); this.steerTornado(dt, game); }
 
     this.tick -= dt;
     const doTick = this.tick <= 0;
@@ -356,9 +365,10 @@ class Zone {
     for (const e of game.enemyHash.query(this.x, this.y, this.radius + 40, this._q)) {
       if (e.dead || U.dist(this.x, this.y, e.x, e.y) > this.radius + (this.kind === 'tornado' ? e.radius : 0)) continue;
       if (this.kind === 'tornado') {
-        // Caught in the funnel: dragged round with it.
+        // Caught in the funnel: dragged round with it — harder the bigger it is.
         const a = U.angle(e.x, e.y, this.x, this.y) + 1.2;
-        if (!e.isHeavyweight) { e.vx += Math.cos(a) * 260 * dt; e.vy += Math.sin(a) * 260 * dt; }
+        const pull = 260 * (1 + (this.level || 0) * 0.6);
+        if (!e.isHeavyweight) { e.vx += Math.cos(a) * pull * dt; e.vy += Math.sin(a) * pull * dt; }
       }
       if (this.kind === 'vine') {
         // Rooting is for ordinary foes. Elites (your "giants") and bosses
@@ -377,9 +387,48 @@ class Zone {
     }
   }
 
+  /* Two tornadoes that touch become one, a step up the scale. F0 is the
+     ordinary one; F3 is the ceiling, 15 tiles in radius (a 30×30 area). */
+  mergeTornado(game) {
+    for (const o of game.zones) {
+      if (o === this || o.dead || o.kind !== 'tornado' || o.age > this.age) continue;
+      if (U.dist(this.x, this.y, o.x, o.y) > Math.max(40, (this.radius + o.radius) * 0.55)) continue;
+      o.dead = true;
+      const lvl = Math.min(3, Math.max(this.level || 0, o.level || 0) + 1);
+      this.level = lvl;
+      this.radius = TORNADO_SCALE[lvl].radius;
+      this.damage = TORNADO_SCALE[lvl].damage;
+      this.power = Math.max(this.power, o.power);
+      this.life = Math.max(this.life, o.life) + 3;
+      this.maxLife = Math.max(this.maxLife, this.life);
+      this.x = (this.x + o.x) / 2; this.y = (this.y + o.y) / 2;
+      game.fx.ring(this.x, this.y, this.radius * 0.6, '#e6f0ff', 40);
+      game.fx.text(this.x, this.y - 40, `F${lvl}`, '#ffffff', 18 + lvl * 6);
+      game.fx.addShake(6 + lvl * 4);
+      game.audio.cast('air', true);
+    }
+  }
+
   // The tornado drifts toward the nearest enemy, wobbling as it spins.
   steerTornado(dt, game) {
     this.spin = (this.spin || 0) + dt * 9;
+    // Another tornado nearby: drift together, so they can merge.
+    let mate = null, md = 760;
+    for (const o of game.zones) {
+      if (o === this || o.dead || o.kind !== 'tornado') continue;
+      const dd = U.dist(this.x, this.y, o.x, o.y);
+      if (dd < md) { md = dd; mate = o; }
+    }
+    if (mate) {
+      const a = U.angle(this.x, this.y, mate.x, mate.y);
+      const sp = 210;
+      this.vx = U.damp(this.vx || 0, Math.cos(a) * sp, 0.12, dt);
+      this.vy = U.damp(this.vy || 0, Math.sin(a) * sp, 0.12, dt);
+      const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
+      if (!game.dungeon.isSolidAt(nx, this.y)) this.x = nx;
+      if (!game.dungeon.isSolidAt(this.x, ny)) this.y = ny;
+      return;
+    }
     // Roam: prefer whoever it has not swept through in the last moment, so
     // it spins from body to body instead of parking on one.
     const touched = this.touched || (this.touched = new Map());
@@ -391,7 +440,7 @@ class Zone {
       || game.enemyHash.nearest(this.x, this.y, 420, e => !e.dead);
     const want = t ? U.angle(this.x, this.y, t.x, t.y) : this.spin * 0.3;
     const a = want + Math.sin(this.spin * 0.5) * 0.6;
-    const sp = 150;
+    const sp = 150 * (1 - (this.level || 0) * 0.18);
     this.vx = U.damp(this.vx || 0, Math.cos(a) * sp, 0.12, dt);
     this.vy = U.damp(this.vy || 0, Math.sin(a) * sp, 0.12, dt);
     const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt;
@@ -407,15 +456,21 @@ class Zone {
     this.shotCd = 0.85;
     const a = U.angle(this.x, this.y, t.x, t.y);
     game.projectiles.push(new Projectile({
-      x: this.x, y: this.y,
-      vx: Math.cos(a) * 420, vy: Math.sin(a) * 420,
-      damage: 9 * this.power, life: 1.4, radius: 5,
+      x: this.x, y: this.y - (this.turret ? 20 : 0),
+      vx: Math.cos(a) * 460, vy: Math.sin(a) * 460,
+      damage: this.shotDamage || 9 * this.power, life: 1.4, radius: 5,
       color: '#a8e063', owner: 'player', knock: 60,
     }));
+    this.recoil = 0.15;
   }
 
   onEnd(game) {
     if (this.kind !== 'plant') return;
+    if (this.turret) {
+      // A turret simply wilts back into the floor.
+      game.fx.spark(this.x, this.y, { count: 14, color: ['#8fd14a', '#5c8a2a'], speedMax: 140, lifeMax: 0.5 });
+      return;
+    }
     // The plant's whole point: it dies loudly and leaves the ground hostile.
     game.fx.ring(this.x, this.y, 60, '#a8e063', 30);
     game.fx.spark(this.x, this.y, {
@@ -478,26 +533,37 @@ class Zone {
     } else if (this.kind === 'tornado') {
       const a = U.clamp(this.life / 0.6, 0, 1);
       const spin = this.spin || 0;
+      const lvl = this.level || 0;
+      const grow = Math.sqrt(this.radius / 44);
       ctx.globalAlpha = 0.18 * a;
       ctx.fillStyle = '#cfe4ff';
       ctx.beginPath(); ctx.ellipse(this.x, this.y + 8, this.radius, this.radius * 0.4, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#e6f0ff';
-      ctx.lineWidth = 2.5;
-      for (let i = 0; i < 6; i++) {
-        const h = i * 11;
-        const w = this.radius * (0.35 + i * 0.16);
-        ctx.globalAlpha = (0.55 - i * 0.05) * a;
+      ctx.strokeStyle = lvl >= 3 ? '#c8d8ee' : '#e6f0ff';
+      ctx.lineWidth = 2.5 + lvl * 1.5;
+      const rings = 6 + lvl * 2;
+      for (let i = 0; i < rings; i++) {
+        const h = i * 11 * grow;
+        const w = this.radius * (0.35 + i * (0.96 / rings));
+        ctx.globalAlpha = (0.55 - i * (0.3 / rings)) * a;
         ctx.beginPath();
-        ctx.ellipse(this.x + Math.sin(spin + i) * 4, this.y - h, w, w * 0.32, 0, spin + i, spin + i + Math.PI * 1.4);
+        ctx.ellipse(this.x + Math.sin(spin + i) * 4 * grow, this.y - h, w, w * 0.32, 0, spin + i, spin + i + Math.PI * 1.4);
         ctx.stroke();
+      }
+      if (lvl > 0) {
+        ctx.globalAlpha = 0.85 * a;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${12 + lvl * 4}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`F${lvl}`, this.x, this.y - rings * 11 * grow - 8);
       }
 
     } else if (this.kind === 'goo') {
       const a = U.clamp(this.life / this.maxLife, 0, 1);
       const spore = this.tint === 'spore';
-      ctx.globalAlpha = 0.28 + a * 0.3;
-      ctx.fillStyle = spore ? '#a35a8f' : this.hostile ? '#9cb83a' : '#8fd14a';
-      ctx.shadowBlur = 18; ctx.shadowColor = spore ? '#c86fae' : this.hostile ? '#c4e86b' : '#a8e063';
+      const fire = this.tint === 'fire';
+      ctx.globalAlpha = 0.28 + a * 0.3 + (fire ? Math.sin(time * 14 + this.x) * 0.08 : 0);
+      ctx.fillStyle = fire ? '#ff6b2c' : spore ? '#a35a8f' : this.hostile ? '#9cb83a' : '#8fd14a';
+      ctx.shadowBlur = 18; ctx.shadowColor = fire ? '#ffb347' : spore ? '#c86fae' : this.hostile ? '#c4e86b' : '#a8e063';
       ctx.beginPath();
       ctx.ellipse(this.x, this.y, this.radius, this.radius * 0.6, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -543,6 +609,31 @@ class Zone {
         ctx.globalAlpha = 0.24 * a;
         ctx.fillStyle = i % 3 ? '#6e6680' : '#8f7fb8';
         ctx.beginPath(); ctx.arc(px, py, this.radius * (0.45 + Math.sin(time * 1.4 + i) * 0.06), 0, Math.PI * 2); ctx.fill();
+      }
+
+    } else if (this.kind === 'plant' && this.turret) {
+      // A plant turret: a squat pod on a thick stalk, its mouth toward the foe.
+      const nearEnd = this.life < 3;
+      const kick = (this.recoil || 0) > 0 ? 3 : 0;
+      ctx.translate(this.x, this.y);
+      ctx.fillStyle = 'rgba(0,0,0,.34)';
+      ctx.beginPath(); ctx.ellipse(0, 10, 15, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#4c7a2c';
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.ellipse(side * 9, 6, 9, 4, side * 0.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = '#3c6a22'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, -10 + kick); ctx.stroke();
+      ctx.fillStyle = nearEnd && Math.floor(time * 8) % 2 ? '#ffffff' : '#8fd14a';
+      ctx.shadowBlur = 12; ctx.shadowColor = '#a8e063';
+      ctx.beginPath(); ctx.arc(0, -18 + kick, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#c84a6a';
+      ctx.beginPath(); ctx.arc(0, -18 + kick, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#eaffd0';
+      for (let k = 0; k < 5; k++) {
+        const a2 = (k / 5) * Math.PI * 2 + time;
+        ctx.fillRect(Math.cos(a2) * 8 - 1, -18 + kick + Math.sin(a2) * 8 - 1, 2, 2);
       }
 
     } else if (this.kind === 'plant') {

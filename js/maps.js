@@ -23,11 +23,13 @@ const MAPS = [
     difficulty: { hp: 0.8, dmg: 0.8, elite: 0.65 },
     // 1-based boss table. Entry 1 is the gate boss for this map.
     bosses: [
-      { number: 1, type: 'flowery', name: 'Flowery', hp: 100000 },
+      { number: 1, type: 'flowery', name: 'The Forest Guardian', hp: 100000 },
     ],
     bossType: 'flowery',
-    bossName: 'Flowery',
+    bossName: 'The Forest Guardian',
     bossHp: 100000,
+    // Update 4.1: break every purple shrine and the Twin Brothers wait instead.
+    purpleBoss: { type: 'gail', name: 'Gail & Galor', hp: 150000 },
     gateLine: 'The Bloom That Watches. Press E when you are ready.',
     intro: 'Tripolisis — Dungeon of Chaos',
     music: 'tripolisis',
@@ -70,6 +72,9 @@ const MAPS = [
     // Sarapolis ends with a second fight: beat the Sun God and Judgement
     // steps out of the wreckage.
     finalBoss: { type: 'judgement', name: 'Judgement', hp: 200000 },
+    // Purple path: Thrall on his dragon, then the Divine Luminescence of Death.
+    purpleBoss: { type: 'thrall', name: 'Thrall, King of Tripolisis', hp: 300000 },
+    purpleFinal: { type: 'luminescence', name: 'Divine Luminescence of Death', hp: 300000 },
     gateLine: 'The Predicament King waits. Press E when you are ready.',
     intro: 'Sarapolis — Dungeon of Devastation',
     regions: [
@@ -114,6 +119,9 @@ const MAPS = [
     bossName: 'Colonel Zee',
     bossHp: 500000,
     finalBoss: { type: 'judgement2', name: 'Judgement 2.0', hp: 500000 },
+    // Purple path: the Colonel still holds the bunker, but what steps out of
+    // his wreckage is the Luminescence, burning brighter than ever.
+    purpleFinal: { type: 'luminescence', name: 'Divine Luminescence of Death', hp: 750000 },
     // The two war machines each hold a yard of their own.
     warMachines: [
       { type: 'tank', tiers: [2, 3] },

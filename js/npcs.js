@@ -132,7 +132,10 @@ const COMPANIONS = {
     hp: 500, speed: 158, radius: 14,
     damage: 26, hitCd: 0.8, reach: 56, arc: 1.8,
     color: '#8fd4ff', dark: '#2b3c66',
-    skill: { id: 'spacePunch', name: 'Space Punch', cd: 7, desc: 'Crosses the room in one step and hits like a comet.' },
+    // Update 4.1: four moves rather than one — Space Punch, the Orbit Combo
+    // (jab, jab, uppercut), a Gravity Well that drags a crowd in and slams
+    // it, and a Meteor Drop that leaps onto a target from across the room.
+    skill: { id: 'spacePunch', name: 'Space Moves', cd: 5, desc: 'Space Punch, Orbit Combo, Gravity Well and Meteor Drop — he picks the right one.' },
     blurb: 'You left him alone. He appreciated that.',
   },
 
@@ -216,11 +219,52 @@ class Companion {
     this.gearRegen = 0;
     this.flurry = null;      // Disgraced One's skill in progress
     this.punch = null;       // John's skill in progress
+    // Update 4.1: John's other moves, and what every ring can do for a companion.
+    this.combo = null;       // Orbit Combo
+    this.well = null;        // Gravity Well
+    this.leap = null;        // Meteor Drop
+    this.ghosts = [];        // afterimages while John moves fast
+    this.gearKillHeal = 0;
+    this.gearGold = 0;
+    this.gearDodge = 0;
+    this.xpMul = 1;
+    this.skillCdMul = 1;
+    this.skillMul = 1;
+    this.thorns = 0;
+    this.bossDmg = 0;
+    this.knockMul = 1;
+    this.reachMul = 1;
+    this.execute = 0;
+    this.phoenix = false;
+    this.phoenixUsed = false;
+    // Update 4.1: dialogue.
+    this.bark = null;        // { text, t }
+    this.barkCd = U.rand(4, 9);
+    this.idleT = 0;
+    this.idleNext = U.rand(18, 34);
+    this.inFight = false;
+    this.lowSaid = false;
+    this.playerLowSaid = false;
     this._q = [];
+  }
+
+  /* Say something from js/dialogue.js. One companion talks at a time, and
+     none of them more than every few seconds, unless `force` (joining,
+     levelling) says the moment matters. */
+  say(moment, game, chance = 1, force = false) {
+    if (this.dead) return false;
+    if (!force && (this.barkCd > 0 || (game.barkT || 0) > 0 || Math.random() > chance)) return false;
+    const text = Dialogue.line(this.kind, moment);
+    if (!text) return false;
+    this.bark = { text, t: 3.2, max: 3.2 };
+    this.barkCd = U.rand(7, 12);
+    game.barkT = 2.6;
+    return true;
   }
 
   get name() { return this.def.name; }
   get dmgMul() { return (1 + (this.level - 1) * 0.12) * (1 + this.gearDmg); }
+  get reach() { return this.def.reach * this.reachMul; }
   get speed() { return this.def.speed * (1 + this.gearSpeed); }
 
   heal(n) {
@@ -231,7 +275,7 @@ class Companion {
 
   gainXp(n, game) {
     if (this.dead || this.level >= 20) return;
-    this.xp += n;
+    this.xp += n * this.xpMul;
     while (this.xp >= this.xpNext && this.level < 20) {
       this.xp -= this.xpNext;
       this.level++;
@@ -242,18 +286,37 @@ class Companion {
       game.fx.ring(this.x, this.y, 30, this.def.color, 24);
       game.fx.text(this.x, this.y - 40, `${this.def.name} LV ${this.level}`, this.def.color, 15);
       game.audio.blip(990, 0.16, 0.08, 'triangle');
+      this.say('level', game, 1, true);
     }
   }
 
   // Same signature as Player/Minion so enemy attack code needs no branching.
-  takeHit(amount, game) {
+  takeHit(amount, game, opts = {}) {
     if (this.dead) return 'none';
+    // A parry ring on a companion is a chance to slip the blow entirely.
+    if (this.gearDodge > 0 && Math.random() < this.gearDodge) {
+      game.fx.text(this.x, this.y - 30, 'DODGE', '#d8d2c4', 12);
+      return 'dodge';
+    }
     this.hp -= amount * (1 - U.clamp(this.gearDef, 0, 0.6));
     this.flash = 0.15;
     game.fx.spark(this.x, this.y, {
       count: 6, color: [this.def.color, '#ffffff'], speedMax: 150, lifeMax: 0.35, sizeMax: 3,
     });
+    const src = opts.source;
+    if (this.thorns > 0 && src && src.takeDamage && !src.dead && !src.neutral && !src.trial) {
+      src.takeDamage(this.thorns, game, this.x, this.y, 0, false);
+    }
+    // The Phoenix Feather works for them too: one killing blow, survived.
+    if (this.hp <= 0 && this.phoenix && !this.phoenixUsed) {
+      this.phoenixUsed = true;
+      this.hp = Math.round(this.maxHp * 0.3);
+      game.fx.ring(this.x, this.y, 40, '#ffb347', 30);
+      game.fx.text(this.x, this.y - 40, 'PHOENIX', '#ffb347', 16);
+      return 'hit';
+    }
     if (this.hp <= 0) this.fall(game);
+    else if (!this.lowSaid && this.hp < this.maxHp * 0.35) { this.lowSaid = true; this.say('hurt', game, 0.9); }
     return 'hit';
   }
 
@@ -270,8 +333,15 @@ class Companion {
   // One hit from this companion, crediting it for the kill.
   strike(game, foe, dmg, knock = 220) {
     const crit = U.chance(0.06 + this.gearCrit);
+    if (this.bossDmg && foe.isHeavyweight) dmg *= 1 + this.bossDmg;
+    if (this.execute && foe.hp / foe.maxHp < 0.33) dmg *= 1 + this.execute;
     foe.lastHitBy = this;
-    foe.takeDamage(dmg * (crit ? 1.7 : 1), game, this.x, this.y, knock, crit);
+    foe.takeDamage(dmg * (crit ? 1.7 : 1), game, this.x, this.y, knock * this.knockMul, crit);
+    if (foe.dead) {
+      if (this.gearKillHeal > 0) this.heal(this.gearKillHeal);
+      if (this.gearGold > 0) game.player.gold += Math.round((foe.goldValue || 0) * this.gearGold);
+      this.say('kill', game, 0.25);
+    }
   }
 
   serialize() {
@@ -292,9 +362,16 @@ class Companion {
     this.clap = Math.max(0, this.clap - dt);
     this.bob += dt * 6;
     if (this.gearRegen > 0) this.heal(this.gearRegen * dt);
+    this.updateBarks(dt, game);
+    this.uppercut = Math.max(0, (this.uppercut || 0) - dt);
+    for (const g of this.ghosts) g.t -= dt;
+    while (this.ghosts.length && this.ghosts[0].t <= 0) this.ghosts.shift();
 
     if (this.flurry) { this.updateFlurry(dt, game); return; }
     if (this.punch) { this.updatePunch(dt, game); return; }
+    if (this.combo) { this.updateCombo(dt, game); return; }
+    if (this.well) { this.updateWell(dt, game); return; }
+    if (this.leap) { this.updateLeap(dt, game); return; }
 
     // Only fight things near the player: a companion should never wander
     // off chasing something across the map.
@@ -302,6 +379,22 @@ class Companion {
     const foe = nearP ? game.enemyHash.nearest(this.x, this.y, 460,
       e => e.targetable && U.dist(e.x, e.y, p.x, p.y) < Follow.LEASH) : null;
     let ax = 0, ay = 0;
+
+    // Chatter: a fight starting, a quiet stretch, you in trouble.
+    if (foe && !this.inFight) { this.inFight = true; this.idleT = 0; this.fightT = 0; this.say('fight', game, 0.6); }
+    // A long fight gets the odd shout too.
+    if (foe) {
+      this.fightT = (this.fightT || 0) + dt;
+      if (this.fightT > 14) { this.fightT = U.rand(-6, 0); this.say(U.chance(0.5) ? 'fight' : 'skill', game, 0.7); }
+    }
+    if (!foe) {
+      this.inFight = false;
+      this.idleT += dt;
+      if (this.idleT > this.idleNext) { this.idleT = 0; this.idleNext = U.rand(22, 40); this.say('idle', game, 0.8); }
+    }
+    if (!this.playerLowSaid && p.hp < p.maxHp * 0.3 && !p.dead) { this.playerLowSaid = true; this.say('playerLow', game, 0.8); }
+    else if (p.hp > p.maxHp * 0.55) this.playerLowSaid = false;
+    if (this.hp > this.maxHp * 0.6) this.lowSaid = false;
 
     // Switcher's party trick: yank a distant enemy into its place and take
     // that enemy's place in return. Pulls things off the player.
@@ -346,7 +439,7 @@ class Companion {
       const ang = U.angle(this.x, this.y, foe.x, foe.y);
       ax = Math.cos(ang) * this.speed;
       ay = Math.sin(ang) * this.speed;
-      if (d < this.def.reach + foe.radius && this.hitCd <= 0) {
+      if (d < this.reach + foe.radius && this.hitCd <= 0) {
         this.hitCd = this.def.hitCd;
         this.swing = 0.22;
         this.swingAngle = ang;
@@ -412,7 +505,14 @@ class Companion {
       game.fx.text(this.x, this.y - 34, 'MIRROR WARD', '#cfe8ff', 14);
       game.audio.ward();
     }
-    this.skillCd = s.cd;
+    this.say('skill', game, 0.35);
+    this.skillCd = s.cd * this.skillCdMul;
+  }
+
+  updateBarks(dt, game) {
+    this.barkCd = Math.max(0, this.barkCd - dt);
+    if (this.bark) { this.bark.t -= dt; if (this.bark.t <= 0) this.bark = null; }
+    void game;
   }
 
   /* ---------------- unique skills ---------------- */
@@ -421,6 +521,8 @@ class Companion {
     const s = this.def.skill;
     if (!s) return;
     const lv = this.level;
+    const sm = this.skillMul * (1 + this.gearDmg);
+    if (this.kind === 'johnspace') { this.johnMove(game, foe); return; }
     if (s.id === 'flurry') {
       if (U.dist(this.x, this.y, foe.x, foe.y) > this.def.reach + foe.radius + 30) return;
       this.flurry = { foe, hits: 0, t: 0 };
@@ -430,7 +532,7 @@ class Companion {
       const r = 120;
       for (const e of game.enemyHash.query(this.x, this.y, r + 30, this._q)) {
         if (!e.targetable || U.dist(this.x, this.y, e.x, e.y) > r + e.radius) continue;
-        this.strike(game, e, (25 + lv * 4) * (1 + this.gearDmg), 380);
+        this.strike(game, e, (25 + lv * 4) * sm, 380);
         e.stun = Math.max(e.stun, 0.9);
       }
       this.clap = 0.5;
@@ -444,7 +546,7 @@ class Companion {
       const r = 115;
       for (const e of game.enemyHash.query(this.x, this.y, r + 30, this._q)) {
         if (!e.targetable || U.dist(this.x, this.y, e.x, e.y) > r + e.radius) continue;
-        this.strike(game, e, (40 + lv * 5) * (1 + this.gearDmg), 300);
+        this.strike(game, e, (40 + lv * 5) * sm, 300);
         e.burnT = 4; e.burnDps = Math.max(e.burnDps || 0, 12 + lv * 2);
       }
       this.clap = 0.5;
@@ -460,19 +562,129 @@ class Companion {
         game.impacts.push({
           x: foe.x + Math.cos(a) * r, y: foe.y + Math.sin(a) * r, t: 0, delay: 1.1 + i * 0.18,
           radius: 80, color: '#ffb347', style: 'shell', hostile: false,
-          aoeDamage: (60 + lv * 8) * (1 + this.gearDmg),
+          aoeDamage: (60 + lv * 8) * sm,
         });
       }
       game.fx.text(this.x, this.y - 34, 'AIRSTRIKE INBOUND', '#ffd27a', 15);
       game.audio.missile();
-    } else if (s.id === 'spacePunch') {
-      const d = U.dist(this.x, this.y, foe.x, foe.y);
-      if (d < 90 || d > 300 || !game.dungeon.lineOfSight(this.x, this.y, foe.x, foe.y)) return;
-      this.punch = { foe, t: 0, angle: U.angle(this.x, this.y, foe.x, foe.y) };
+    }
+    this.say('skill', game, 0.3);
+    this.skillCd = s.cd * this.skillCdMul;
+  }
+
+  /* John Space picks his move from where the fight is: a crowd close by
+     gets the Gravity Well, a lone foe close by the Orbit Combo, something
+     across the room the Space Punch or — further still — the Meteor Drop. */
+  johnMove(game, foe) {
+    const d = U.dist(this.x, this.y, foe.x, foe.y);
+    const sight = game.dungeon.lineOfSight(this.x, this.y, foe.x, foe.y);
+    const crowd = game.enemyHash.query(this.x, this.y, 220, this._q).filter(e => e.targetable).length;
+    let move = null;
+    if (crowd >= 3 && U.chance(0.7)) move = 'well';
+    else if (d < this.reach + foe.radius + 30) move = 'combo';
+    else if (sight && d >= 90 && d <= 300) move = U.chance(0.6) ? 'punch' : 'leap';
+    else if (sight && d > 300 && d < 460) move = 'leap';
+    if (!move) return;
+    const ang = U.angle(this.x, this.y, foe.x, foe.y);
+    if (move === 'punch') {
+      this.punch = { foe, t: 0, angle: ang };
       game.fx.text(this.x, this.y - 34, 'SPACE PUNCH', this.def.color, 15);
       game.audio.telegraph('blue');
+    } else if (move === 'combo') {
+      this.combo = { foe, step: 0, t: 0.05 };
+      game.fx.text(this.x, this.y - 34, 'ORBIT COMBO', this.def.color, 15);
+    } else if (move === 'well') {
+      this.well = { t: 0, dur: 0.9 };
+      game.fx.text(this.x, this.y - 34, 'GRAVITY WELL', '#b8a8ff', 15);
+      game.audio.telegraph('blue');
+    } else {
+      this.leap = { foe, t: 0, dur: 0.6, sx: this.x, sy: this.y, tx: foe.x, ty: foe.y };
+      game.fx.text(this.x, this.y - 34, 'METEOR DROP', '#ffd479', 15);
+      game.audio.telegraph('blue');
     }
-    this.skillCd = s.cd;
+    this.say('skill', game, 0.4);
+    this.skillCd = this.def.skill.cd * this.skillCdMul;
+  }
+
+  // Jab, jab, uppercut — the last one launches.
+  updateCombo(dt, game) {
+    const k = this.combo;
+    k.t -= dt;
+    this.vx *= 0.8; this.vy *= 0.8;
+    const foe = k.foe;
+    if (foe.dead || U.dist(this.x, this.y, foe.x, foe.y) > this.reach + foe.radius + 60) { this.combo = null; return; }
+    if (k.t > 0) return;
+    k.step++;
+    k.t = k.step < 3 ? 0.17 : 0.3;
+    const ang = U.angle(this.x, this.y, foe.x, foe.y);
+    this.swingAngle = ang;
+    this.swing = 0.16;
+    this.vx = Math.cos(ang) * 160; this.vy = Math.sin(ang) * 160;
+    if (k.step < 3) {
+      this.strike(game, foe, this.def.damage * this.dmgMul * 0.6 * this.skillMul, 60);
+      game.audio.impact(false);
+    } else {
+      this.strike(game, foe, (55 + this.level * 6) * this.skillMul * (1 + this.gearDmg), 520);
+      if (!foe.dead) foe.stun = Math.max(foe.stun, 0.9);
+      game.fx.ring(foe.x, foe.y, 30, this.def.color, 24);
+      game.fx.spark(foe.x, foe.y, { count: 18, color: [this.def.color, '#ffffff'], dir: -Math.PI / 2, spread: 0.8, speedMax: 320, lifeMax: 0.5 });
+      game.fx.addShake(6);
+      game.impactFreeze(0.05);
+      game.audio.impact(true);
+    }
+    if (k.step >= 3) { this.combo = null; this.uppercut = 0.3; }
+  }
+
+  // Everything near him is dragged in, then the floor is slammed.
+  updateWell(dt, game) {
+    const w = this.well;
+    w.t += dt;
+    this.vx *= 0.7; this.vy *= 0.7;
+    const r = 240;
+    for (const e of game.enemyHash.query(this.x, this.y, r + 30, this._q)) {
+      if (!e.targetable || e.isHeavyweight) continue;
+      const d = U.dist(this.x, this.y, e.x, e.y);
+      if (d > r || d < 20) continue;
+      const a = U.angle(e.x, e.y, this.x, this.y);
+      e.vx += Math.cos(a) * 900 * dt; e.vy += Math.sin(a) * 900 * dt;
+    }
+    if (w.t < w.dur) return;
+    this.well = null;
+    for (const e of game.enemyHash.query(this.x, this.y, 170, this._q)) {
+      if (!e.targetable || U.dist(this.x, this.y, e.x, e.y) > 150 + e.radius) continue;
+      this.strike(game, e, (50 + this.level * 6) * this.skillMul * (1 + this.gearDmg), 420);
+      if (!e.dead) e.stun = Math.max(e.stun, 0.7);
+    }
+    game.fx.ring(this.x, this.y, 90, '#b8a8ff', 40);
+    game.fx.spark(this.x, this.y, { count: 30, color: ['#b8a8ff', this.def.color, '#ffffff'], speedMax: 320, lifeMax: 0.6 });
+    game.fx.addShake(10);
+    game.audio.explode();
+  }
+
+  // Up, over, and down on top of them.
+  updateLeap(dt, game) {
+    const l = this.leap;
+    l.t += dt;
+    const k = U.clamp(l.t / l.dur, 0, 1);
+    if (!l.foe.dead) { l.tx = l.foe.x; l.ty = l.foe.y; }
+    const nx = U.lerp(l.sx, l.tx, k), ny = U.lerp(l.sy, l.ty, k);
+    if (!game.dungeon.isSolidAt(nx, ny)) { this.x = nx; this.y = ny; }
+    this.vx = this.vy = 0;
+    this.hop = Math.sin(k * Math.PI) * 90;
+    if (Math.random() < 0.6) this.ghosts.push({ x: this.x, y: this.y - this.hop, t: 0.25 });
+    if (k < 1) return;
+    this.leap = null;
+    this.hop = 0;
+    for (const e of game.enemyHash.query(this.x, this.y, 140, this._q)) {
+      if (!e.targetable || U.dist(this.x, this.y, e.x, e.y) > 115 + e.radius) continue;
+      this.strike(game, e, (65 + this.level * 7) * this.skillMul * (1 + this.gearDmg), 600);
+      if (!e.dead) e.stun = Math.max(e.stun, 0.8);
+    }
+    game.fx.ring(this.x, this.y, 70, '#ffd479', 44);
+    game.fx.spark(this.x, this.y, { count: 36, color: ['#ffd479', this.def.color, '#ffffff'], speedMax: 360, lifeMax: 0.7, sizeMax: 5 });
+    game.fx.addShake(12);
+    game.impactFreeze(0.06);
+    game.audio.explode();
   }
 
   updateFlurry(dt, game) {
@@ -499,9 +711,10 @@ class Companion {
     this.vy = Math.sin(k.angle) * sp;
     moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
     game.fx.spark(this.x, this.y, { count: 2, color: [this.def.color, '#ffffff'], speedMax: 40, lifeMax: 0.25 });
+    this.ghosts.push({ x: this.x, y: this.y, t: 0.22 });
     const foe = k.foe;
     if (!foe.dead && U.dist(this.x, this.y, foe.x, foe.y) < this.radius + foe.radius + 6) {
-      this.strike(game, foe, (70 + this.level * 8) * (1 + this.gearDmg), 900);
+      this.strike(game, foe, (70 + this.level * 8) * this.skillMul * (1 + this.gearDmg), 900);
       foe.stun = Math.max(foe.stun, 1.0);
       game.fx.ring(this.x, this.y, 40, this.def.color, 28);
       game.fx.addShake(10);
@@ -619,7 +832,30 @@ class Companion {
     ctx.textAlign = 'center';
     ctx.fillText(`${this.def.name} · Lv ${this.level}`, this.x, y + h / 2 + 13);
     ctx.restore();
+    this.drawBark(ctx, this.x, y - h / 2 - r * 1.6);
     void time;
+  }
+
+  // A speech bubble over the head.
+  drawBark(ctx, x, y) {
+    const b = this.bark;
+    if (!b) return;
+    ctx.save();
+    ctx.globalAlpha = U.clamp(b.t / 0.3, 0, 1) * U.clamp((b.max - b.t) / 0.15, 0, 1);
+    ctx.font = '600 10px system-ui';
+    const w = Math.min(220, ctx.measureText(b.text).width + 14), h = 18;
+    ctx.fillStyle = 'rgba(14,12,20,.88)';
+    ctx.strokeStyle = this.def.color;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x - w / 2, y - h - 6, w, h, 6); else ctx.rect(x - w / 2, y - h - 6, w, h);
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 4, y - 6); ctx.lineTo(x, y); ctx.lineTo(x + 4, y - 6); ctx.fill();
+    ctx.fillStyle = '#f0e6d2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(b.text, x, y - h / 2 - 6, w - 8);
+    ctx.restore();
   }
 
   /* Update 4.0: John Space looks like John Space on your side too — the same
@@ -627,22 +863,60 @@ class Companion {
      His fists come up when he is fighting. */
   drawJohn(ctx, time) {
     const r = this.radius;
-    const fighting = this.swing > 0 || !!this.punch;
+    const fighting = this.swing > 0 || !!this.punch || !!this.combo || !!this.well || !!this.leap;
     const face = this.punch ? this.punch.angle
       : this.swingAngle !== undefined && this.swing > 0 ? this.swingAngle
       : Math.hypot(this.vx, this.vy) > 12 ? Math.atan2(this.vy, this.vx) : (this._face || 0);
     this._face = face;
+    const hop = this.hop || 0;
     ctx.save();
+    // Afterimages from the punch and the leap.
+    for (const g of this.ghosts) {
+      ctx.globalAlpha = U.clamp(g.t / 0.25, 0, 1) * 0.35;
+      ctx.fillStyle = this.def.color;
+      ctx.beginPath(); ctx.ellipse(g.x, g.y - r * 0.2, r * 0.6, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0,0,0,.34)';
     ctx.beginPath();
-    ctx.ellipse(this.x, this.y + r * 0.85, r * 0.85, r * 0.32, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y + r * 0.85, r * 0.85 * (1 - hop / 200), r * 0.32 * (1 - hop / 200), 0, 0, Math.PI * 2);
     ctx.fill();
+    // The Gravity Well: rings collapsing in on him, arms raised.
+    if (this.well) {
+      const k = this.well.t / this.well.dur;
+      for (let i = 0; i < 4; i++) {
+        const rr = 240 * (1 - ((k * 2 + i * 0.25) % 1));
+        ctx.globalAlpha = 0.25 + 0.3 * (1 - rr / 240);
+        ctx.strokeStyle = '#b8a8ff'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(this.x, this.y, rr, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     const proxy = {
       type: 'johnspace', radius: r, def: { dark: this.def.dark, color: this.def.color },
       face, vx: this.vx, vy: this.vy, bob: this.bob, flash: this.flash,
       enraged: false, companion: true, fighting, atk: null, aggro: true,
     };
-    Art.drawEnemy(ctx, proxy, this.x, this.y, time, this.flash > 0 ? '#ffffff' : this.def.color);
+    Art.drawEnemy(ctx, proxy, this.x, this.y - hop, time, this.flash > 0 ? '#ffffff' : this.def.color);
+    // Fists: alternating jabs on the combo, a rising arc on the uppercut.
+    if (this.combo || this.swing > 0) {
+      const step = this.combo ? this.combo.step : 2;
+      const side = step % 2 ? 1 : -1;
+      const ext = this.swing > 0 ? (this.swing / 0.16) * r * 1.2 : 0;
+      const a = face + side * 0.35;
+      ctx.fillStyle = '#e8dcc4';
+      ctx.beginPath(); ctx.arc(this.x + Math.cos(a) * (r * 0.9 + ext), this.y - hop + Math.sin(a) * (r * 0.9 + ext), r * 0.32, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = this.def.color; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(this.x, this.y - hop); ctx.lineTo(this.x + Math.cos(a) * (r * 0.9 + ext), this.y - hop + Math.sin(a) * (r * 0.9 + ext)); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (this.uppercut > 0) {
+      ctx.globalAlpha = this.uppercut / 0.3;
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(this.x + Math.cos(face) * r, this.y, r * 1.6, -Math.PI * 0.9, -Math.PI * 0.1); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     if (this.hp < this.maxHp) {
       ctx.fillStyle = 'rgba(0,0,0,.6)';
       ctx.fillRect(this.x - 15, this.y - r * 2.2, 30, 4);
@@ -654,5 +928,6 @@ class Companion {
     ctx.textAlign = 'center';
     ctx.fillText(`${this.def.name} · Lv ${this.level}`, this.x, this.y + r * 1.9);
     ctx.restore();
+    this.drawBark(ctx, this.x, this.y - hop - r * 2.4);
   }
 }

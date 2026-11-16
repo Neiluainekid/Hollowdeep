@@ -148,6 +148,12 @@ class Game {
         e.preventDefault();
         return;
       }
+      // A touch-style break (all PARRY beats) answers to Space on a keyboard too.
+      if (this.rhythm && !this.rhythm.done && this.rhythm.touch && !e.repeat && e.code === 'Space') {
+        this.rhythmKey('Parry');
+        e.preventDefault();
+        return;
+      }
       if (e.code in keyMap) { this.input[keyMap[e.code]] = 1; e.preventDefault(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { this.input.dash = true; e.preventDefault(); }
       if (e.code === 'Space' && !e.repeat) { this.input.parry = true; this.input.parryPressed = true; e.preventDefault(); }
@@ -213,7 +219,7 @@ class Game {
       track = def.music || 'tripolisis';
       const boss = this.boss && !this.boss.dead ? this.boss : null;
       if (boss || this.pendingFinal) {
-        track = boss && (boss.type === 'judgement' || boss.type === 'judgement2') ? 'bossFinal' : 'boss';
+        track = boss && ['judgement', 'judgement2', 'luminescence'].includes(boss.type) ? 'bossFinal' : 'boss';
       } else if (this.activeMiniboss || (this.johnSpace && (this.johnSpace.trial || this.johnSpace.enraged))) {
         track = 'miniboss';
       }
@@ -314,6 +320,9 @@ class Game {
     this.rhythm = null;
     this.pendingDescend = null;
     this.pendingFinal = null;
+    this.bossPlan = null;
+    this._purpleAnnounced = false;
+    this.pendingPurpleToast = 0;
     this.gateFound = false;
     this.currentRoom = null;
     this.pendingLevelUps = 0;
@@ -410,7 +419,13 @@ class Game {
     // the gate be opened again rather than leaving the map unfinishable.
     if (!this.bossDefeated) {
       for (const pr of this.dungeon.props) if (pr.type === 'gate') pr.used = false;
+      // ...and if it was suspended inside the arena, walk back out to the gate.
+      if (this.dungeon.inArena(player.x, player.y) && this.dungeon.boss) {
+        player.x = this.dungeon.boss.wx; player.y = this.dungeon.boss.wy + 40;
+        this.cam.x = player.x - this.vw / 2; this.cam.y = player.y - this.vh / 2;
+      }
     }
+    this._purpleAnnounced = this.purpleRevealed;
     if (w.explored) {
       this.dungeon.explored = Save.decodeExplored(w.explored, this.dungeon.w * this.dungeon.h);
       this.exploreCanvas = null;   // force a full repaint of the cached minimap
@@ -491,19 +506,28 @@ class Game {
      nothing but the ordinary parry. */
 
   startRhythm(boss) {
-    const beats = 4 + Math.min(2, boss.phase - 1);      // 4..6
+    // Update 4.1: the Divine Luminescence asks for more beats, faster.
+    const hard = !!(boss.def && boss.def.rhythmHard);
+    /* Update 4.1, on a phone: no arrow pads. Every beat is the PARRY button,
+       pressed on time — inside the gold part of the closing ring. Five beats,
+       more in later phases. */
+    const touch = !!(this.touch && this.touch.active);
+    const beats = (touch ? 5 : 4) + Math.min(2, (boss.phase || 1) - 1) + (hard ? 2 : 0);
     const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
     const glyph = { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' };
     this.rhythm = {
       boss,
+      touch,
       // 1-based beat numbering, like every other authored sequence here.
       beats: Seq.range(Seq.FIRST, beats).map(() => {
+        if (touch) return { code: 'Parry', glyph: '⛨', state: 'pending' };
         const k = U.pick(keys);
         return { code: k, glyph: glyph[k], state: 'pending' };
       }),
       current: Seq.FIRST,
       t: 0,
-      window: 0.75,        // seconds per beat
+      window: (touch ? 0.85 : 0.75) * (hard ? 0.74 : 1),        // seconds per beat
+      sweet: 0.45,         // touch: the last 45% of each beat is "on time"
       hits: 0,
       done: false,
       outT: 0,
@@ -511,7 +535,7 @@ class Game {
     this.fx.addFlash('#ffffff', 0.4);
     this.fx.addShake(10);
     this.audio.parryHit();
-    this.toast('The world holds. Break the rhythm.', 2);
+    this.toast(touch ? 'The world holds. Tap PARRY on the beat.' : 'The world holds. Break the rhythm.', 2);
   }
 
   rhythmKey(code) {
@@ -519,7 +543,13 @@ class Game {
     if (!r || r.done) return;
     const beat = Seq.get(r.beats, r.current);
     if (!beat) return;
-    if (code === beat.code) {
+    // A parry beat only counts inside the gold window at the end of the ring.
+    const early = beat.code === 'Parry' && r.t < r.window * (1 - r.sweet);
+    if (early) {
+      beat.state = 'miss';
+      this.fx.text(this.player.x, this.player.y - 50, 'TOO EARLY', '#ff6b52', 16);
+      this.audio.blip(150, 0.14, 0.1, 'sawtooth');
+    } else if (code === beat.code) {
       beat.state = 'hit';
       r.hits++;
       this.audio.blip(880 + r.hits * 120, 0.09, 0.11, 'triangle');
@@ -622,7 +652,18 @@ class Game {
       // Timing ring on the live beat.
       if (active) {
         const left = 1 - U.clamp(r.t / r.window, 0, 1);
-        ctx.strokeStyle = left > 0.35 ? '#8fd4ff' : '#ffb347';
+        if (beat.code === 'Parry') {
+          // The gold arc is the window: tap while the ring is inside it.
+          ctx.strokeStyle = 'rgba(255,212,121,.35)';
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.arc(x, cy, size + 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * r.sweet);
+          ctx.stroke();
+          const onTime = left <= r.sweet;
+          ctx.strokeStyle = onTime ? '#ffd479' : '#8fd4ff';
+        } else {
+          ctx.strokeStyle = left > 0.35 ? '#8fd4ff' : '#ffb347';
+        }
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(x, cy, size + 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
@@ -638,7 +679,8 @@ class Game {
 
     ctx.fillStyle = 'rgba(240,230,210,.5)';
     ctx.font = '11px system-ui';
-    ctx.fillText(r.done ? `${r.hits} / ${n}` : 'press the key shown', cx, cy + 78);
+    ctx.fillText(r.done ? `${r.hits} / ${n}`
+      : r.touch ? 'tap PARRY when the ring turns gold' : 'press the key shown', cx, cy + 78);
     ctx.restore();
   }
 
@@ -719,11 +761,12 @@ class Game {
 
     /* Sarapolis has a second act: when the gate boss falls, the final boss
        steps out of the wreckage with its own intro. The room stays sealed. */
-    if (def.finalBoss && fallen && fallen.type !== def.finalBoss.type) {
+    const plan = this.bossPlan || this.bossPlanFor(def);
+    if (plan.final && fallen && fallen.type !== plan.final.type) {
       // Counted in game time (see update), so a menu cannot swallow it.
       this.boss = null;
       this.pendingFinal = { t: 2.6, x: fallen.x, y: fallen.y, tier: fallen.tier };
-      this.toast(`${def.bossName} falls... but the room stays sealed.`, 4);
+      this.toast(`${fallen.def.name} falls... but the arena stays sealed.`, 4);
       return;
     }
 
@@ -731,6 +774,7 @@ class Game {
     this.bossDefeated = true;
     this.dungeon.sealed = false;
     this.boss = null;
+    this.companionSay('victory');
 
     const isLast = Maps.isLast(this.mapNumber);
     const name = fallen ? fallen.def.name : def.bossName;
@@ -964,7 +1008,91 @@ class Game {
   /* ---------------- world interaction ---------------- */
 
   nearbyProp() {
-    return this.propHash.nearest(this.player.x, this.player.y, 72, p => !p.used);
+    return this.propHash.nearest(this.player.x, this.player.y, 72,
+      p => !p.used && !(p.type === 'purpleshrine' && (!this.purpleRevealed || p.active)));
+  }
+
+  /* ---------------- Update 4.1: purple shrines ----------------
+     Dormant until the last red shrine dies. Then they appear (with arrows),
+     each wakes a miniboss, and breaking them all swaps the gate's boss for a
+     harder one. */
+  get purpleRevealed() {
+    const d = this.dungeon;
+    return !!d && d.purpleShrineCount > 0 && this.shrinesDown >= d.redShrineCount;
+  }
+
+  get purpleDown() {
+    if (!this.dungeon) return 0;
+    return this.dungeon.props.filter(p => p.type === 'purpleshrine' && p.used).length;
+  }
+
+  get purpleDone() {
+    const d = this.dungeon;
+    return !!d && d.purpleShrineCount > 0 && this.purpleDown >= d.purpleShrineCount;
+  }
+
+  wakePurpleShrine(prop) {
+    if (prop.used || prop.active) return;
+    prop.active = true;
+    const def = ENEMY_TYPES[prop.minibossType];
+    const a = U.rand(0, Math.PI * 2);
+    const spot = this.safeSpawnNear(prop.x, prop.y, 130, a, def.radius + 2);
+    const mb = this.spawnEnemy(prop.minibossType, spot.x, spot.y, prop.room.threat + 1, false);
+    mb.aggro = true;
+    mb.purpleGuard = prop;
+    mb.titleName = 'Purple ' + def.name.replace(/^The /, '');
+    prop.guard = mb;
+    this.fx.ring(prop.x, prop.y, 80, '#c050ff', 48);
+    this.fx.addShake(12);
+    this.fx.addFlash('#c050ff', 0.4);
+    this.toast('The purple shrine cracks. Its keeper wakes.', 4);
+    this.audio.blip(70, 0.7, 0.2, 'sawtooth');
+  }
+
+  updatePurpleShrines() {
+    const d = this.dungeon;
+    if (!d.purpleShrineCount) return;
+    if (this.purpleRevealed && !this._purpleAnnounced) {
+      this._purpleAnnounced = true;
+      if (!this.bossDefeated && !this.bossActive) {
+        this.pendingPurpleToast = 6.5;
+      }
+    }
+    if (this.pendingPurpleToast > 0) {
+      this.pendingPurpleToast -= 1 / 60;
+      if (this.pendingPurpleToast <= 0) {
+        this.toast(`${d.purpleShrineCount} purple shrines have appeared. Break them all for a harder boss.`, 5.5);
+      }
+    }
+    for (const prop of d.props) {
+      if (prop.type !== 'purpleshrine' || !prop.active || prop.used) continue;
+      if (prop.guard && !prop.guard.dead) continue;
+      prop.active = false;
+      prop.used = true;
+      this.fx.ring(prop.x, prop.y, 70, '#c050ff', 46);
+      this.fx.spark(prop.x, prop.y, { count: 40, color: ['#c050ff', '#f0c8ff', '#ffffff'], speedMax: 320, lifeMax: 0.9, sizeMax: 5 });
+      this.pickups.push(new Pickup('heart', prop.x, prop.y, 30));
+      this.pickups.push(new Pickup('shard', prop.x, prop.y, 1));
+      this.hudCache.shrines = null;
+      this.hudCache.prompt = null;
+      if (this.purpleDone) {
+        this.toast('Every purple shrine is broken. The gate now holds something far worse.', 6);
+        this.fx.addFlash('#c050ff', 0.55);
+        this.audio.roar();
+      } else {
+        this.toast(`Purple shrine broken — ${this.purpleDown} of ${d.purpleShrineCount}.`, 3.5);
+      }
+    }
+  }
+
+  /* Which bosses wait behind the gate: the usual pair, or — with every
+     purple shrine broken — the harder ones. */
+  bossPlanFor(def) {
+    const hard = this.purpleDone;
+    const first = hard && def.purpleBoss ? def.purpleBoss
+      : { type: def.bossType, name: def.bossName, hp: def.bossHp };
+    const final = hard && def.purpleFinal ? def.purpleFinal : def.finalBoss || null;
+    return { first, final, hard };
   }
 
   // John Space, still neutral and within reach: E is how you provoke him.
@@ -1008,6 +1136,7 @@ class Game {
       // Hard mode: the water is thinner.
       const healed = p.heal(Math.round(p.maxHp * (this.hard ? 0.3 : 0.45)));
       p.energy = p.maxEnergy;
+      this.companionSay('fountain', 0.8);
       // Companions drink too — the reason to save a fountain rather than
       // sip it the moment you find one.
       for (const c of this.companions) {
@@ -1046,6 +1175,7 @@ class Game {
       this.fx.text(prop.x, prop.y - 30, c.def.name, c.def.color, 18);
       this.toast(`${c.def.name} is free. ${c.def.blurb}`, 5);
       this.audio.summon();
+      c.say('join', this, 1, true);
 
     } else if (prop.type === 'redshrine') {
       this.wakeRedShrine(prop);
@@ -1087,6 +1217,9 @@ class Game {
 
     } else if (prop.type === 'corruptshrine') {
       this.wakeCorruptShrine(prop);
+
+    } else if (prop.type === 'purpleshrine') {
+      this.wakePurpleShrine(prop);
 
     } else if (prop.type === 'gate') {
       if (this.bossDefeated) return;
@@ -1207,6 +1340,7 @@ class Game {
       count: 40, color: ['#8fd4ff', '#ffffff'], speedMax: 300, lifeMax: 0.9, sizeMax: 5,
     });
     this.fx.text(enemy.x, enemy.y - 44, 'JOHN SPACE JOINS YOU', '#8fd4ff', 19);
+    c.say('join', this, 1, true);
     this.toast(viaTrial
       ? 'Two minutes, and you never hit back. "Alright. I\'m with you."'
       : 'You left him alone for two minutes. John Space appreciates that.', 6);
@@ -1277,18 +1411,55 @@ class Game {
 
   startBossFight(room) {
     const def = Maps.byNumber(this.mapNumber);
+    const d = this.dungeon;
     this.bossActive = true;
-    this.dungeon.sealed = true;
-    this.boss = this.spawnEnemy(def.bossType, room.wx, room.wy - 40, room.threat, false);
+    d.sealed = true;
+    this.bossPlan = this.bossPlanFor(def);
+    const first = this.bossPlan.first;
+    // Update 4.1: the gate carries you (and everyone with you) into the
+    // 100×100 arena below the map.
+    let bx = room.wx, by = room.wy - 40;
+    if (d.arena) {
+      this.carryPartyTo(d.arenaEntry.x, d.arenaEntry.y);
+      bx = d.arenaBoss.x; by = d.arenaBoss.y;
+      this.companionSay('arena', 0.8);
+    }
+    this.boss = this.spawnEnemy(first.type, bx, by, room.threat, false);
     // Boss health is set per map rather than inherited from tier scaling, so
     // it stays tuned as maps are added or reordered.
-    if (def.bossHp) {
-      const hp = Math.round(def.bossHp * (this.hard ? 1.5 : 1));
+    if (first.hp) {
+      const hp = Math.round(first.hp * (this.hard ? 1.5 : 1));
       this.boss.maxHp = hp; this.boss.hp = hp;
     }
+    if (this.bossPlan.hard) this.fx.addFlash('#c050ff', 0.5);
     this.boss.aggro = true;
+    if (this.boss.def.onSpawn) this.boss.def.onSpawn(this.boss, this);
     this.audio.blip(70, 0.7, 0.2, 'sawtooth');
     this.startCinematic(this.boss);
+  }
+
+  // One companion (a random one with something to say) speaks up.
+  companionSay(moment, chance = 1) {
+    const alive = this.companions.filter(c => !c.dead);
+    if (!alive.length) return;
+    U.pick(alive).say(moment, this, chance, true);
+  }
+
+  // Move the player, companions and minions together (the arena gate).
+  carryPartyTo(x, y) {
+    const p = this.player;
+    this.fx.ring(p.x, p.y, 40, '#ffffff', 30);
+    p.x = x; p.y = y; p.vx = p.vy = 0;
+    for (const f of [...this.companions, ...this.minions]) {
+      if (f.dead) continue;
+      const spot = this.safeSpawnNear(x, y, 60, U.rand(0, Math.PI * 2), f.radius || 12);
+      f.x = spot.x; f.y = spot.y; f.vx = f.vy = 0; f._anchor = null; f._goal = null;
+    }
+    this.trail = [];
+    this.cam.x = x - this.vw / 2;
+    this.cam.y = y - this.vh / 2;
+    this.fx.ring(x, y, 60, '#ffffff', 40);
+    this.fx.addFlash('#ffffff', 0.6);
   }
 
   /* ---------------- Update 3.0: boss intros and lines ----------------
@@ -1328,6 +1499,7 @@ class Game {
       this.fx.addShake(18);
       this.fx.addFlash('#c8452f', 0.5);
       this.toast(`The gate seals. ${c.boss.def.name} wakes.`, 3.5);
+      this.companionSay('boss');
     }
   }
 
@@ -1526,7 +1698,7 @@ class Game {
     this.audio.shrine();
   }
 
-  // Things that stick to you: Flowery's vines and Judgement's Prejudice.
+  // Things that stick to you: the Forest Guardian's vines and Judgement's Prejudice.
   hazardEffect(effect) {
     const p = this.player;
     if (p.dead) return;
@@ -1681,13 +1853,15 @@ class Game {
       const item = Gear.get(id);
       const el = document.createElement('button');
       el.className = 'bag-item' + (item.cursed ? ' cursed' : '');
-      const warn = !isPlayer && item.playerOnly ? '<em>no effect on companions</em>'
-        : !isPlayer && item.cursed ? '<em>they will turn on you</em>' : '';
+      const warn = !isPlayer && item.cursed ? '<em>they will turn on you</em>'
+        : !isPlayer && item.ring ? `<em>on ${who.def.name.replace(/^The /, '')}: ${Gear.companionRingDesc(item)}</em>`
+        : !isPlayer && item.playerOnly ? '<em>no effect on companions</em>' : '';
       el.innerHTML = this.itemCard(item, warn);
       el.onclick = () => {
         if (!isPlayer && item.cursed
           && !confirm(`Put the Cursed Totem on ${who.def.name}? They will turn on you.`)) return;
         Gear.equip(p, who, id);
+        if (!isPlayer && who.say) who.say('gear', this, 1, true);
         this.audio.blip(820, 0.08, 0.07, 'triangle');
         if (isPlayer && item.cursed) this.toast('The totem bites. Half your strength is gone until you take it off.', 4);
         this.renderInventory();
@@ -1763,12 +1937,13 @@ class Game {
       this.pendingFinal.t -= dt;
       if (this.pendingFinal.t <= 0) {
         const pf = this.pendingFinal;
-        const fb = Maps.byNumber(this.mapNumber).finalBoss;
+        const fb = (this.bossPlan || this.bossPlanFor(Maps.byNumber(this.mapNumber))).final;
         this.pendingFinal = null;
         this.boss = this.spawnEnemy(fb.type, pf.x, pf.y, pf.tier, false);
         const hp = Math.round(fb.hp * (this.hard ? 1.5 : 1));
         this.boss.maxHp = hp; this.boss.hp = hp;
         this.boss.aggro = true;
+        if (this.boss.def.onSpawn) this.boss.def.onSpawn(this.boss, this);
         this.startCinematic(this.boss);
         return;
       }
@@ -1793,6 +1968,7 @@ class Game {
 
     // Touch sticks write the same input/mouse the keyboard and mouse do.
     if (this.touch) this.touch.update();
+    this.barkT = Math.max(0, (this.barkT || 0) - dt);
 
     // Screen -> world for aiming.
     this.mouseWorld.x = this.mouse.x + this.cam.x;
@@ -1829,7 +2005,8 @@ class Game {
       const e = this.enemies[i];
       if (e.dead) { this.enemies.splice(i, 1); continue; }
       // Far-away enemies idle to keep the frame budget for what's on screen.
-      if (U.dist2(e.x, e.y, this.player.x, this.player.y) > 1500 * 1500) continue;
+      // Bosses never do: the arena is big enough to lose one otherwise.
+      if (!e.def.boss && !e.linkTo && U.dist2(e.x, e.y, this.player.x, this.player.y) > 1500 * 1500) continue;
       e.update(dt, this);
     }
 
@@ -1898,6 +2075,8 @@ class Game {
     for (let i = this.impacts.length - 1; i >= 0; i--) {
       const m = this.impacts[i];
       m.t += dt;
+      // Update 4.1: a homing meteor tracks its target until the last moment.
+      if (m.follow && !m.follow.dead && m.t < m.delay - 0.12) { m.x = m.follow.x; m.y = m.follow.y; }
       if (m.t < m.delay) continue;
       this.impacts.splice(i, 1);
 
@@ -1949,6 +2128,7 @@ class Game {
 
     this.updateRedShrines();
     this.updateCorruptShrines();
+    this.updatePurpleShrines();
     this.fx.update(dt);
     this.dungeon.markExplored(this.player.x, this.player.y, 9);
 
@@ -2025,20 +2205,25 @@ class Game {
     text('goldText', String(p.gold));
     text('killText', String(p.kills));
     text('mapText', Maps.byNumber(this.mapNumber).name + (this.hard ? ' · HARD' : ''));
-    text('shrineText', `${this.shrinesDown}/${this.dungeon.redShrineCount}`);
+    text('shrineText', this.purpleRevealed
+      ? `${this.shrinesDown}/${this.dungeon.redShrineCount} · Purple ${this.purpleDown}/${this.dungeon.purpleShrineCount}`
+      : `${this.shrinesDown}/${this.dungeon.redShrineCount}`);
     flag('shrineChip', 'done', this.shrinesDown >= this.dungeon.redShrineCount);
     text('regionText', this.currentRoom
-      ? (this.currentRoom.kind === 'boss' ? Maps.byNumber(this.mapNumber).bossName : this.dungeon.regionName(this.currentRoom.tier))
+      ? (this.currentRoom.kind === 'boss' || this.currentRoom.kind === 'arena'
+        ? (this.boss ? this.boss.def.name : 'The Arena') : this.dungeon.regionName(this.currentRoom.tier))
       : '…');
 
     const heavyCost = p.cls.heavy.cost * p.costMul * 0.35;
     const mobCost = p.cls.mobility.cost * p.mobCostMul;
-    if (p.cls.heavyCdKey) {
+    text('ab1Name', p.primaryLabel);
+    if (p.heavyCdKey) {
       // A heavy on its own clock (the Ninja's smoke) shows the countdown.
-      const hcd = p.minionCds[p.cls.heavyCdKey] || 0;
-      text('ab2Name', hcd > 0 ? `${p.cls.heavy.name} ${Math.ceil(hcd)}s` : p.cls.heavy.name);
+      const hcd = p.minionCds[p.heavyCdKey] || 0;
+      text('ab2Name', hcd > 0 ? `${p.heavyLabel} ${Math.ceil(hcd)}s` : p.heavyLabel);
       flag('ab2', 'spent', hcd > 0);
     } else {
+      text('ab2Name', p.heavyLabel);
       flag('ab2', 'spent', p.energy < heavyCost);
     }
     flag('ab3', 'spent', p.energy < mobCost || p.mobCd > 0);
@@ -2091,9 +2276,12 @@ class Game {
             : `touch the <b>${prop.shrine.name}</b> (not yours)`;
           case 'yellowshrine': return 'gamble at the <b>yellow shrine</b>';
           case 'corruptshrine': return 'disturb the <b>corrupted shrine</b>';
+          case 'purpleshrine': return 'break the <b>purple shrine</b> (wakes a miniboss)';
           case 'merchant': return 'trade with the <b>Hollow Peddler</b>';
           case 'gate': return this.shrinesDown >= this.dungeon.redShrineCount
-            ? 'open the <b>gate</b>'
+            ? (this.purpleDone ? 'open the <b>gate</b> — <b>empowered</b>'
+              : this.purpleRevealed ? `open the <b>gate</b> (purple ${this.purpleDown}/${this.dungeon.purpleShrineCount})`
+              : 'open the <b>gate</b>')
             : `the gate is <b>bound</b> — ${this.shrinesDown}/${this.dungeon.redShrineCount} shrines`;
           default: return `use the <b>${prop.type}</b>`;
         }
@@ -2151,10 +2339,12 @@ class Game {
     this.drawImpactMarkers(ctx);
     for (const b of this.beams) b.draw(ctx);
     this.drawZaps(ctx);
+    if (Art.underlay) Art.underlay(ctx, this);
     this.drawEnemies(ctx);
     for (const m of this.minions) m.draw(ctx);
     for (const c of this.companions) c.draw(ctx, this.time);
     this.drawPlayer(ctx);
+    if (this.touch && !this.cinematic) this.touch.drawCrosshair(ctx, this.time);
     for (const pr of this.projectiles) pr.draw(ctx);
     this.fx.drawParticles(ctx);
     if (!this.cinematic) this.drawReticle(ctx);
@@ -2548,10 +2738,11 @@ class Game {
           ctx.stroke();
         }
 
-      } else if (prop.type === 'classshrine' || prop.type === 'yellowshrine' || prop.type === 'corruptshrine') {
+      } else if (prop.type === 'classshrine' || prop.type === 'yellowshrine' || prop.type === 'corruptshrine'
+          || (prop.type === 'purpleshrine' && this.purpleRevealed)) {
         const gl = Shrines.glyph(prop);
         const dead = prop.used;
-        const corrupt = prop.type === 'corruptshrine';
+        const corrupt = prop.type === 'corruptshrine' || prop.type === 'purpleshrine';
         ctx.fillStyle = 'rgba(0,0,0,.36)';
         ctx.beginPath(); ctx.ellipse(x, y + 14, 15, 6, 0, 0, Math.PI * 2); ctx.fill();
 
@@ -2681,7 +2872,8 @@ class Game {
 
     for (const prop of this.dungeon.props) {
       if (prop.used) continue;
-      const isRed = prop.type === 'redshrine';
+      // Purple shrines get the big arrows too, once they have appeared.
+      const isRed = prop.type === 'redshrine' || (prop.type === 'purpleshrine' && this.purpleRevealed && !this.bossActive);
       const isOther = prop.type === 'classshrine' || prop.type === 'yellowshrine'
         || prop.type === 'corruptshrine';
       if (!isRed && !isOther) continue;
@@ -2792,6 +2984,19 @@ class Game {
           ctx.lineTo(m.x + Math.cos(a) * m.radius * t, m.y + Math.sin(a) * m.radius * t * 0.7);
           ctx.stroke();
         }
+      } else if (m.style === 'meteor') {
+        // A burning rock coming down out of the dark, trailing fire.
+        const fall = (1 - t) * 340;
+        const mx = m.x + (1 - t) * 120, my = m.y - fall;
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = 'rgba(255,138,60,.55)';
+        ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.moveTo(mx + 40, my - 60); ctx.lineTo(mx, my); ctx.stroke();
+        ctx.fillStyle = '#ffb347';
+        ctx.shadowBlur = 18; ctx.shadowColor = '#ff6b2c';
+        ctx.beginPath(); ctx.arc(mx, my, 8 + t * 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#5a2a14';
+        ctx.beginPath(); ctx.arc(mx - 2, my - 1, 4 + t * 2, 0, Math.PI * 2); ctx.fill();
       } else if ((m.style === 'shell' || m.style === 'hammer') && m.hostile) {
         // Something is coming down on this spot: watch its shadow grow.
         const fall = (1 - t) * 260;
@@ -3286,7 +3491,7 @@ class Game {
 
     // Charge ring
     if (p.charging) {
-      const t = U.clamp(p.chargeT / p.cls.heavy.chargeTime, 0, 1);
+      const t = U.clamp(p.chargeT / p.heavyChargeTime, 0, 1);
       ctx.strokeStyle = t >= 1 ? '#fff1c9' : c;
       ctx.lineWidth = 2.5;
       ctx.globalAlpha = 0.85;
@@ -3352,6 +3557,7 @@ class Game {
     for (const b of this.beams) cut(b.x + Math.cos(b.angle) * b.len / 2, b.y + Math.sin(b.angle) * b.len / 2, b.len * 0.8, 0.35);
     for (const prop of this.dungeon.props) {
       if (prop.used && prop.type !== 'gate') continue;
+      if (prop.type === 'purpleshrine' && !this.purpleRevealed) continue;
       cut(prop.x, prop.y, prop.type === 'gate' ? 300 : 150, 0.8);
     }
     for (const pr of this.projectiles) cut(pr.x, pr.y, 90, 0.55);
@@ -3439,7 +3645,8 @@ class Game {
       ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
       ctx.fillStyle = 'rgba(255,220,180,.35)';
       ctx.fillRect(x, y, w * b.barGhost, h);
-      const col = b.def.palette === 'sun' ? '#ffc24d'
+      const col = b.def.barColor ? b.def.barColor
+        : b.def.palette === 'sun' ? '#ffc24d'
         : b.def.palette === 'flora' ? '#7fd66a'
         : b.def.palette === 'fist' ? '#e8e2d4'
         : b.def.palette === 'verdict' ? '#ffd479'
@@ -3558,7 +3765,7 @@ class Game {
     this.drawObjectiveArrows(ctx);
 
     // Off-screen pointer to the Warden's Gate once you've found it
-    if (this.gateFound && !this.bossDefeated && this.dungeon.boss) {
+    if (this.gateFound && !this.bossDefeated && !this.bossActive && this.dungeon.boss) {
       const gx = this.dungeon.boss.wx, gy = this.dungeon.boss.wy;
       const sx = gx - this.cam.x, sy = gy - this.cam.y;
       if (sx < 0 || sx > this.vw || sy < 0 || sy > this.vh) {
@@ -3708,7 +3915,8 @@ class Game {
 
     for (const prop of d.props) {
       const tx = prop.x / TILE, ty = prop.y / TILE;
-      if (!d.isExplored(Math.floor(tx), Math.floor(ty))) continue;
+      if (prop.type === 'purpleshrine' && !this.purpleRevealed) continue;
+      if (!d.isExplored(Math.floor(tx), Math.floor(ty)) && prop.type !== 'purpleshrine') continue;
       if (prop.used && prop.type !== 'gate') continue;
       const gl = Shrines.glyph(prop);
       c.fillStyle = gl.color;
@@ -3754,16 +3962,20 @@ class Game {
     const c = this.bigctx, d = this.dungeon;
     const W = this.bigmap.width, H = this.bigmap.height;
     c.clearRect(0, 0, W, H);
-    const scale = Math.min(W / d.w, H / d.h);
-    const ox = (W - d.w * scale) / 2, oy = (H - d.h * scale) / 2;
+    // The arena below the map only joins the picture once you are in it.
+    const viewH = d.baseH && !d.inArena(this.player.x, this.player.y) ? d.baseH : d.h;
+    const scale = Math.min(W / d.w, H / viewH);
+    const ox = (W - d.w * scale) / 2, oy = (H - viewH * scale) / 2;
 
     this.syncExploreCanvas();
     c.imageSmoothingEnabled = false;
-    c.drawImage(this.exploreCanvas, ox, oy, d.w * scale, d.h * scale);
+    const px = this.explorePx;
+    c.drawImage(this.exploreCanvas, 0, 0, d.w * px, viewH * px, ox, oy, d.w * scale, viewH * scale);
 
     for (const prop of d.props) {
       const tx = Math.floor(prop.x / TILE), ty = Math.floor(prop.y / TILE);
-      if (!d.isExplored(tx, ty)) continue;
+      if (prop.type === 'purpleshrine' && !this.purpleRevealed) continue;
+      if (!d.isExplored(tx, ty) && prop.type !== 'purpleshrine') continue;
       if (prop.used && prop.type !== 'gate') continue;
       const gl = Shrines.glyph(prop);
       c.fillStyle = gl.color;

@@ -315,7 +315,10 @@ const Gear = {
     }
   },
 
-  // Companions: a smaller set, all expressed as multipliers on the companion.
+  /* Companions. Update 4.1: every ring now works on a companion — the ones
+     built around a player mechanic (mana, stamina, parries, dashes) are
+     translated into something a companion can use. The totem is handled by
+     the inventory, because it ends the companion. */
   applyToCompanion(c, item, sign) {
     if (item.def) c.gearDef += item.def * sign;
     if (item.speed) c.gearSpeed += item.speed * sign;
@@ -324,15 +327,66 @@ const Gear = {
     if (item.critBonus) c.gearCrit += item.critBonus * sign;
     if (!item.ring) return;
     const { kind, value } = item.ring;
+    const hp = (n) => { c.maxHp += n * sign; if (sign > 0) c.hp += n; c.hp = Math.min(c.hp, c.maxHp); };
     switch (kind) {
-      case 'maxHp': c.maxHp += value * sign; if (sign > 0) c.hp += value; c.hp = Math.min(c.hp, c.maxHp); break;
+      case 'maxHp': hp(value); break;
       case 'regen': c.gearRegen += value * sign; break;
       case 'crit': c.gearCrit += value * sign; break;
       case 'speedPct': c.gearSpeed += value * sign; break;
       case 'defPct': c.gearDef += value * sign; break;
       case 'dmgPct': c.gearDmg += value * sign; break;
-      // Everything else is a player-only ring; it simply does nothing here.
-      // The totem is handled by the inventory, because it ends the companion.
+      case 'killHeal': c.gearKillHeal += value * 2 * sign; break;
+      case 'gold': c.gearGold += value * sign; break;
+      case 'xp': c.xpMul += value * sign; break;
+      case 'cooldown': c.skillCdMul *= sign > 0 ? (1 - value) : 1 / (1 - value); break;
+      case 'regenPct': c.gearRegen += value * 6 * sign; break;
+      case 'parry': c.gearDodge += value * 0.25 * sign; break;
+      case 'dash': c.gearSpeed += value * 0.5 * sign; break;
+      case 'thorns': c.thorns += value * sign; break;
+      case 'luck': c.gearCrit += value * 0.5 * sign; break;
+      case 'jarona': c.gearDmg += 0.1 * sign; break;
+      case 'stamina': hp(value); break;
+      case 'mana': c.gearDmg += value * 0.002 * sign; break;
+      case 'heavy': c.skillMul += value * sign; break;
+      case 'bossDmg': c.bossDmg += value * sign; break;
+      case 'phoenix': c.phoenix = sign > 0; break;
+      case 'knock': c.knockMul += value * sign; break;
+      case 'reach': c.reachMul += value * sign; break;
+      case 'execute': c.execute += value * sign; break;
+    }
+  },
+
+  // What a ring does on a companion, for the inventory card.
+  companionRingDesc(item) {
+    if (!item.ring) return '';
+    const { kind, value } = item.ring;
+    const pct = v => `${Math.round(v * 100)}%`;
+    switch (kind) {
+      case 'maxHp': case 'stamina': return `+${value} health`;
+      case 'regen': return `regenerates ${value}/s`;
+      case 'regenPct': return `regenerates ${(value * 6).toFixed(1)}/s`;
+      case 'crit': return `+${pct(value)} critical chance`;
+      case 'luck': return `+${pct(value * 0.5)} critical chance`;
+      case 'speedPct': return `+${pct(value)} speed`;
+      case 'dash': return `+${pct(value * 0.5)} speed`;
+      case 'defPct': return `takes ${pct(value)} less damage`;
+      case 'dmgPct': return `+${pct(value)} damage`;
+      case 'jarona': return '+10% damage';
+      case 'mana': return `+${pct(value * 0.002)} damage`;
+      case 'killHeal': return `heals ${value * 2} on each kill`;
+      case 'gold': return `their kills pay ${pct(value)} more gold to you`;
+      case 'xp': return `levels ${pct(value)} faster`;
+      case 'cooldown': return `skill ${pct(value)} sooner`;
+      case 'parry': return `${pct(value * 0.25)} chance to dodge a hit`;
+      case 'thorns': return `returns ${value} damage to attackers`;
+      case 'heavy': return `+${pct(value)} skill damage`;
+      case 'bossDmg': return `+${pct(value)} damage to bosses`;
+      case 'phoenix': return 'survives one killing blow';
+      case 'knock': return `+${pct(value)} knockback`;
+      case 'reach': return `+${pct(value)} reach`;
+      case 'execute': return `+${pct(value)} damage to enemies below a third health`;
+      case 'cursed': return 'they will turn on you';
+      default: return '';
     }
   },
 

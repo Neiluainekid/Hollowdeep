@@ -10,14 +10,106 @@ you cannot carry both.
 | **Slingshot** | **Ranger** | 85 HP, fastest movement, rapid self-refilling pebbles, a charged **Piercing Shot** that skewers a whole line, an i-frame **Roll**, and up to +45% bonus damage the further away the target is. |
 | **Riot Shield** | **Tanker** | 200 HP and the slowest legs in the deep. Bracing raises the shield, which turns **red attacks blue** — nothing is unblockable to you. Upgrades to the **Spiky Shield** in Sarapolis. |
 | **Bone Staff** | **Necromancer** | 100 HP and a mana pool. RMB raises whichever servant is on your wheel, four standing at once. |
-| **Wooden Staff** | **Mage** | 82 HP, the thinnest skin in the deep, and four elements on a wheel — eight spells in total. |
-| **Bare Fists** | **Ninja** | 85 HP and quick alternating jabs. A **Smoke Bomb** leaves enemies dizzy enough to attack each other, and **Ambush Mode** makes you unseen — strike from hiding for a guaranteed **100-damage critical**. |
+| **Wooden Staff** | **Mage** | 82 HP, the thinnest skin in the deep, and four elements on a wheel — eight spells in total: homing meteor showers, plant turrets, an ice barrage and tornadoes that merge. |
+| **Bare Fists** | **Ninja** | 85 HP and quick alternating jabs. A **Smoke Bomb** leaves enemies dizzy enough to attack each other, and **Ambush Mode** makes you unseen — strike from hiding for a guaranteed **100-damage critical**, or charge a **Flash Slash** that cuts down 5–10 enemies at once. |
 
 The six share almost nothing: separate stat lines, separate resources, separate
 level-up perk pools (8 shared boons + 6 exclusive to most classes), and each has
 its own Forgotten Shrine boons.
 
-*Developed by Neil Uaine.*
+*Developed by Neil Uaine.* It's downloadable on mobile/pc — see
+[Install it as an app](#on-a-phone-or-tablet).
+
+## Update 4.1 — Mobile Improvements and More Adventures
+
+### Mobile
+
+- **Lock-on with a crosshair.** Without the aim stick you now aim at a
+  *locked* target, marked with a spinning red crosshair. The lock sticks
+  until that enemy dies or leaves your sight, instead of flicking to
+  whatever is nearest every frame. **LOCK** switches to the next target.
+  The **⌖** button in the top-right row turns the crosshair (and the sticky
+  lock) off and on, and the choice is remembered. Mobile only.
+- **Better buttons.** A big **ATTACK** button (hold it to keep hitting your
+  locked target — no aim stick needed), labelled buttons with icons that
+  name your current move (*Ice Barrage*, *Flash Slash*…), a dark sweep
+  showing each cooldown, a **USE** button that lights up only when there is
+  something to use, and larger targets all round.
+- **The rhythm break on a phone** is no longer four arrow pads. It is one
+  big **PARRY** pad: tap it **on the beat** — while the closing ring is
+  inside its gold arc — five times (six or seven in later phases). Tap too
+  early and the beat is missed. The on-screen PARRY button works too.
+
+### Mage — buffed and revamped
+
+| | Light | Heavy |
+|---|---|---|
+| **Fire** | Fireball, 30–40 | **Meteor Shower** — a homing meteor locks onto each of up to **10** enemies in sight and follows it down (50 direct, 30 around). Your **dash is locked for 3 seconds** afterwards. |
+| **Earth** | **Plant Turret** — plants a turret where you point that shoots the nearest enemy for **25** a hit. **Five** at most; a sixth uproots the oldest. | Earthquake (unchanged) |
+| **Ice** | **Ice Barrage** — hold for **20 spikes a second**, **5** damage each, every one chilling | Blizzard (unchanged) |
+| **Air** | Gust | **Tornado** — tornadoes drift toward each other and **merge**, climbing the scale **F0 → F1 → F2 → F3**. Each step is bigger, pulls harder and hits harder; an **F3 covers 30×30 tiles**. Cheaper to cast so you can actually stack them. |
+
+### Ninja
+
+In **Ambush Mode** the heavy is now a **Flash Slash** instead of the smoke
+bomb. Hold it to **full power** (0.9s) and release: you flash through
+**5–10** of the nearest enemies in sight and each takes **one blow that
+ends it** — ordinary enemies and elites alike. **Minibosses and bosses are
+unaffected.** A partial charge does nothing. 9 second cooldown. (Open Fists
+still throws the Smoke Bomb.)
+
+### Dungeons: the arena and the purple shrines
+
+- **Every boss is fought in a 100×100-tile arena.** Opening the gate
+  carries you and everyone with you into it. It sits below the map (it
+  appears on the world map once you are inside), ringed with braziers and
+  pillars for cover.
+- **Purple shrines.** When the last red shrine dies, **three purple
+  shrines appear** — with big arrows at the screen edge and markers on both
+  maps, explored or not. Each one wakes a **miniboss** when you break it.
+  Break all three before opening the gate and you get a **harder boss
+  fight**. The HUD counts them (`Shrines 5/5 · Purple 1/3`), and the gate
+  says when it is **empowered**.
+
+### Purple-shrine bosses
+
+| | Replaces | HP | Kit |
+|---|---|---|---|
+| **Gail & Galor** — *The Chained Brothers* | the Forest Guardian (Tripolisis) | 150,000 | Two brothers chained together, sharing **one** health bar — hit either. An **Earthquake** across **50×50 tiles** that does a flat **50** (a gold HEAVY, so it can be parried or blocked — but it is fine to just take it), a **spinning lunge** from each of them, boulders, chain lashes and slams |
+| **Thrall, King of Tripolisis** — *half man, half demon* | the Sun God (Sarapolis) | 300,000 | Rides a **dragon**: **Dash and Fire** (it rushes you spraying fire and the ground burns for **5 seconds** behind it), **Super-Slam** (it stomps and shockwaves roll out — **dash** through them), fire breath, a tail sweep. In **phase 2 the dragon dies** and Thrall, **enraged**, fights on foot with his pitchfork: jabs, thrown forks, hellfire pillars, flame rings and a burning rush |
+| **Divine Luminescence of Death** | Judgement (Sarapolis); Judgement 2.0 in Day-ZEE (750,000 there) | 300,000 | **Harder parries** — the shortest heavy wind-ups of any boss, and a rhythm break with two extra beats and less time for each. **Radiance**: light floods almost the **whole arena**, leaving only a few pools of shadow to stand in. Light lances, a fan of halo beams, crossing beams of judgement, sweeping beams and light pillars |
+
+**Flowery is now the Forest Guardian** (same fight, new name).
+
+### Companions
+
+- **Companions can wear rings — all of them.** Every ring now does
+  something on a companion; the ones built around your own mechanics are
+  translated (mana and heavy rings become damage, the parry ring becomes a
+  dodge chance, thorns hit back at their attackers, the Phoenix Feather
+  saves them once, gold rings make their kills pay you more…). The
+  inventory card says exactly what a ring will do for whoever you are
+  dressing.
+- **Over 100 lines of dialogue** (200 in all) in `js/dialogue.js`.
+  Companions speak in a bubble when they join, when it goes quiet, when a
+  fight starts or drags on, on kills, when they are hurt, when *you* are
+  low, when they level, when a boss appears, in the arena, after a boss
+  falls, at fountains and when you hand them gear.
+- **John Space has a real moveset** with new animations instead of one
+  dash: **Space Punch** (now with afterimages), the **Orbit Combo** (jab,
+  jab, a launching uppercut), a **Gravity Well** that drags a crowd in
+  before slamming it, and a **Meteor Drop** that leaps across the room onto
+  a target. He picks the right one for the fight. Provoked, he fights with
+  a **starfall**, a **comet dash** and a **gravity slam** as well.
+
+### Menu
+
+The title screen says, in the bottom-left corner, that **it's downloadable
+on mobile/pc** (it installs as an app — see below).
+
+Saves from 4.0 keep working: the purple shrines and the arena are added
+after everything older (the arena as extra rows below the map), so every
+existing prop, room and explored tile keeps its index.
 
 ## Update 4.0 at a glance
 
@@ -153,10 +245,10 @@ cloud poisons lightly. Bosses only cough.
 
 | | Light | Heavy |
 |---|---|---|
-| **Fire** | Fireball, **30–40** | **Meteor** — 50 to the target, 30 around it. Half your mana. |
-| **Earth** | Vine trap that roots and bleeds | **Earthquake** — 100 damage every 2s to everything in a **10×10-tile** area around you. Drains **all** your mana and holds it at zero for 3s |
-| **Ice** | Shard, **30–40**, slows, 1-in-100 to freeze outright | **Blizzard** — a storm rides with you for 2s: everything around you slowed and hit for **200**. 50 mana. |
-| **Air** | Gust — flings the weak, shoves the rest | **Tornado** — sets down where you point and roams from enemy to enemy, **10 damage a second** to everything it touches |
+| **Fire** | Fireball, **30–40** | **Meteor Shower** — a homing meteor on each of up to **10** enemies (50 direct, 30 around). Half your mana, and your dash is locked for 3s. |
+| **Earth** | **Plant Turret** — shoots the nearest enemy for **25** a hit, five at most | **Earthquake** — 100 damage every 2s to everything in a **10×10-tile** area around you. Drains **all** your mana and holds it at zero for 3s |
+| **Ice** | **Ice Barrage** — 20 spikes a second, **5** each, all of them chilling | **Blizzard** — a storm rides with you for 2s: everything around you slowed and hit for **200**. 50 mana. |
+| **Air** | Gust — flings the weak, shoves the rest | **Tornado** — sets down where you point and roams from enemy to enemy, **10 damage a second** to everything it touches. Tornadoes merge, F0 to **F3** (30×30 tiles) |
 
 Elites and bosses are too heavy to root, fling or blow back, and can never be
 frozen by a lucky shard — against them those spells are damage only.
@@ -199,13 +291,15 @@ can use either. On a desktop nothing changes.
 | | |
 |---|---|
 | Left half of the screen | Move — put your thumb down anywhere for a floating stick |
-| Right half of the screen | Aim stick — push it to attack that way. Without it, you auto-aim at the nearest enemy in sight |
-| **HEAVY** | Hold to charge, release to fire; drag while holding to aim it |
+| Right half of the screen | Aim stick — push it to attack that way. Without it, you aim at your **locked target** (red crosshair) |
+| **ATTACK** | Hold to keep attacking your locked target — no aim stick needed |
+| **HEAVY** | Hold to charge, release to fire; drag while holding to aim it. Shows a cooldown sweep |
 | **DASH** · **PARRY** | As the keys. The parry window is 25% wider on touch |
+| **LOCK** | Switch the lock to the next enemy |
 | **Ability** (shows your loadout icon) | Tap to cycle, hold and drag to pick from the wheel |
-| **USE** | Interact. The prompt at the bottom of the screen is tappable too |
-| Top right | Inventory · map · pause · fullscreen |
-| Rhythm break | Four arrow pads appear in place of W A S D |
+| **USE** | Interact — lights up when there is something to use. The prompt at the bottom of the screen is tappable too |
+| Top right | Inventory · map · **⌖ lock-on crosshair on/off** · pause · fullscreen |
+| Rhythm break | One big **PARRY** pad — tap it when the ring is in the gold |
 
 Tap anywhere to skip a boss intro. Starting a run goes fullscreen and locks
 landscape where the browser allows it (Android Chrome does; iPhone Safari has
@@ -314,11 +408,15 @@ a kit of its own rather than a shared brain:
 
 | | Map | HP | Kit |
 |---|---|---|---|
-| **Flowery** — *The Bloom That Watches* | Tripolisis | 100,000 | **Vines** (a line of eruptions that roots you, a cage of them around you) · **floral** petal bursts and fans · pollen · the **Bloom Slam** |
+| **The Forest Guardian** (once Flowery) — *The Bloom That Watches* | Tripolisis | 100,000 | **Vines** (a line of eruptions that roots you, a cage of them around you) · **floral** petal bursts and fans · pollen · the **Bloom Slam** |
 | **The Sun God** — *Predicament King* | Sarapolis | 200,000 | **Laser** volleys and lances · **laser pillars** where you stand · a sweeping beam · **Sun Minions** from phase 2 (10,000 HP, two at most) · Solar Flare slam |
 | **Judgement** — *Pure Devastation* | Sarapolis (final) | 200,000 | **Hammers** swung and thrown · **Prejudice**, crossing beams that mark you (+30% damage taken, 5s) · **slams**, all parryable |
 | **Colonel Zee** — *Commander of the Dead* | Day-ZEE | 500,000 | Rifle bursts · bayonet · **airstrikes** walking across you · gas grenades · calls reinforcements · bayonet charge and stomp |
 | **Judgement 2.0** — *The Final Verdict* | Day-ZEE (final) | 500,000 | Everything Judgement does, faster, plus a **storm of gavels**, a **sweeping verdict** and a **fan of Prejudice** |
+
+Break every purple shrine first and three of these are replaced by harder
+fights — **Gail & Galor**, **Thrall** and the **Divine Luminescence of
+Death** (see Update 4.1). Every boss fight now happens in the 100×100 arena.
 
 All three carry a **1.5x damage multiplier** on top of region scaling and fight
 in **combos**: strings of light attacks that end in a **HEAVY**, telegraphed in
@@ -362,7 +460,7 @@ reason to save a fountain rather than sip it the moment you find one.
 |---|---|---|
 | **The Disgraced One** | 200 | **Disgrace Flurry** — six barehanded blows in a blur |
 | **Switcher** | 150 | Swaps places with enemies near you, and **Thunderclap** staggers everything around it |
-| **John Space** | 500 | **Space Punch** — crosses the room in one step and hits like a comet |
+| **John Space** | 500 | **Space Moves** — Space Punch, the Orbit Combo, a Gravity Well and a Meteor Drop, picked to suit the fight |
 | **The Ember Knight** *(Sarapolis)* | 260 | **Flame Wheel** — a burning spin; every hit sets things alight |
 | **The Glass Saint** *(Sarapolis)* | 170 | **Mirror Ward** — the next hit on you is swallowed, and some goes back |
 | **Field Medic Ross** *(Day-ZEE)* | 190 | Shoots from range; **Patch Up** heals you and the others |
@@ -373,6 +471,10 @@ any kill nearby), gaining health and damage each level. They wear gear in the
 same four slots you do. You get **one of each kind per dungeon**; going down to
 the next dungeon sends them all home (their gear comes back to your bag) and
 you have to find new ones there.
+
+They **wear rings** too (since 4.1 every ring does something for them), and
+they **talk** — a bubble over their head when they join, fight, kill, get
+hurt, level up, see a boss, or notice you are in trouble.
 
 They follow properly now: you leave a breadcrumb trail, and a companion or
 minion that loses sight of you walks the trail back through the same doors you
@@ -406,7 +508,9 @@ you know he is Someone. What he becomes is entirely your choice:
 
 **Parrying a boss stops the world.** All spatial movement freezes and a WASD
 prompt sequence opens — 4 beats, rising to 6 in later phases, each on a 0.75s
-timer with a closing ring. Hit the beats and the boss eats 3% of its maximum
+timer with a closing ring (on a phone: five PARRY taps, each inside the gold
+part of the ring; the Divine Luminescence adds two beats and shortens them).
+Hit the beats and the boss eats 3% of its maximum
 health per beat landed, 1.5x for a clean run, on top of the parry's stagger
 multiplier — a perfect break removes about 29% of a boss. Miss them all and
 you get nothing but the ordinary parry. Either way you leave with full energy.
@@ -532,6 +636,8 @@ js/summons.js     Necromancer minions and Mage ground effects
 js/weapons.js     the classes and the perk pools — the core design file
 js/entities.js    player, enemies, projectiles, pickups
 js/bosses.js      Day-ZEE bestiary, minibosses, boss kits, beams (Update 4.0)
+js/bosses2.js     purple-shrine bosses, shockwaves and the Radiance flood (4.1)
+js/dialogue.js    companion lines (4.1)
 js/audio.js       synthesised sound effects and the music sequencer
 js/platform.js    fullscreen, the mobile zoom guard, service-worker registration
 js/touch.js       touch controls for phones and tablets

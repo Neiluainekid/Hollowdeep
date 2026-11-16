@@ -436,8 +436,8 @@ Object.assign(CLASSES, {
 const ELEMENTS = [
   {
     id: 'fire', name: 'Fire', icon: '🜂', color: '#ff8a3c',
-    primaryName: 'Fireball', heavyName: 'Meteor',
-    desc: 'Fireball for 30–40; charge for a meteor — 50 on the target, 30 around it.',
+    primaryName: 'Fireball', heavyName: 'Meteor Shower',
+    desc: 'Fireball for 30–40; charge for a Meteor Shower — a homing meteor on each of up to 10 enemies. Locks your dash for 3s.',
     cost: 8, heavyCostFrac: 0.5,
 
     primary(p, game) {
@@ -448,30 +448,51 @@ const ELEMENTS = [
       });
       game.audio.cast('fire', false);
     },
+    /* Update 4.1: the Meteor Shower. One meteor locks onto each of up to ten
+       enemies you can see and follows it down — then your dash is locked for
+       three seconds, so commit to where you are standing. */
     heavy(p, game) {
-      // Falls where you pointed, after a beat you can see coming.
-      const tx = game.mouseWorld.x, ty = game.mouseWorld.y;
-      game.impacts.push({
-        x: tx, y: ty, t: 0, delay: 0.75, radius: 130, color: '#ff8a3c',
-        directRadius: 70, directDamage: 50 * p.power, aoeDamage: 30 * p.power,
-        hostile: false,
+      const foes = game.enemyHash.query(p.x, p.y, 620, [])
+        .filter(e => !e.dead && e.targetable && game.dungeon.lineOfSight(p.x, p.y, e.x, e.y))
+        .sort((a, b) => U.dist2(p.x, p.y, a.x, a.y) - U.dist2(p.x, p.y, b.x, b.y))
+        .slice(0, 10);
+      const dmg = p.power * p.heavyMul;
+      const drop = (x, y, follow, i) => game.impacts.push({
+        x, y, t: 0, delay: 0.7 + i * 0.09, radius: 90, color: '#ff8a3c', style: 'meteor', follow,
+        directRadius: 60, directDamage: 50 * dmg, aoeDamage: 30 * dmg, hostile: false,
       });
-      game.fx.ring(tx, ty, 46, '#ff8a3c', 22);
+      if (foes.length) foes.forEach((e, i) => drop(e.x, e.y, e, i));
+      else drop(game.mouseWorld.x, game.mouseWorld.y, null, 0);
+      p.dashLockT = Math.max(p.dashLockT, 3);
+      game.fx.text(p.x, p.y - 50, foes.length > 1 ? `METEOR SHOWER ×${foes.length}` : 'METEOR', '#ffb347', 18);
+      game.fx.addShake(6);
       game.audio.cast('fire', true);
     },
   },
   {
     id: 'earth', name: 'Earth', icon: '🜃', color: '#8fd14a',
-    primaryName: 'Vine Trap', heavyName: 'Earthquake',
-    desc: 'Vines root and bleed; charge for an Earthquake — 100 every 2s to all in a 10×10 area. Drains all mana for 3s.',
-    cost: 12, heavyCostFrac: 0.3,
+    primaryName: 'Plant Turret', heavyName: 'Earthquake',
+    desc: 'Plant a turret that shoots for 25 a hit (five at most); charge for an Earthquake — 100 every 2s to all in a 10×10 area. Drains all mana for 3s.',
+    cost: 18, heavyCostFrac: 0.3, primaryCd: 0.55,
 
+    /* Update 4.1: the light cast plants a turret where you point. Each one
+       shoots the nearest enemy for 25. Five can stand at once — a sixth
+       uproots the oldest. */
     primary(p, game) {
-      const tx = game.mouseWorld.x, ty = game.mouseWorld.y;
-      game.zones.push(new Zone('vine', tx, ty, {
-        radius: 62, life: 5, tickEvery: 2, damage: 5, power: p.power,
+      let tx = game.mouseWorld.x, ty = game.mouseWorld.y;
+      for (let k = 0; k < 12 && game.dungeon.isSolidAt(tx, ty); k++) {
+        tx = U.lerp(tx, p.x, 0.25); ty = U.lerp(ty, p.y, 0.25);
+      }
+      const turrets = game.zones.filter(z => z.kind === 'plant' && z.turret && !z.dead);
+      while (turrets.length >= 5) {
+        const old = turrets.shift();
+        old.dead = true;
+        game.fx.spark(old.x, old.y, { count: 12, color: ['#8fd14a', '#5c8a2a'], speedMax: 140, lifeMax: 0.5 });
+      }
+      game.zones.push(new Zone('plant', tx, ty, {
+        radius: 24, life: 24, turret: true, shotDamage: 25 * p.power, power: 1,
       }));
-      game.fx.ring(tx, ty, 40, '#8fd14a', 20);
+      game.fx.ring(tx, ty, 30, '#8fd14a', 20);
       game.audio.cast('earth', false);
     },
     /* Update 3.0: the Bloom turret is replaced by an Earthquake around you —
@@ -491,16 +512,19 @@ const ELEMENTS = [
   },
   {
     id: 'ice', name: 'Ice', icon: '🜄', color: '#7ec8ff',
-    primaryName: 'Ice Shard', heavyName: 'Blizzard',
-    desc: 'Shards hit for 30–40, slow, and rarely freeze outright; charge for a Blizzard — every enemy around you slowed and hit for 200 over 2s. 50 mana.',
-    cost: 9, heavyCost: 50,
+    primaryName: 'Ice Barrage', heavyName: 'Blizzard',
+    desc: 'Hold for a barrage of ice spikes — 20 a second, 5 damage each, and they slow; charge for a Blizzard — every enemy around you slowed and hit for 200 over 2s. 50 mana.',
+    cost: 0.6, heavyCost: 50, primaryCd: 0.048,   // 20 a second (three frames at 60fps)
 
+    /* Update 4.1: the shard becomes a barrage — twenty spikes a second at
+       5 damage each, every one of them chilling what it hits. */
     primary(p, game) {
-      p.castProjectile(game, p.aim, {
-        damage: U.rand(30, 40) * p.power, speed: 620, life: 1.25, radius: 6,
-        color: '#a9dcff', knock: 80, trailColor: '#4ea8e0', effect: 'chill',
+      p.castProjectile(game, p.aim + U.rand(-0.06, 0.06), {
+        damage: 5 * p.power, speed: 820, life: 0.62, radius: 4,
+        color: '#dff1ff', knock: 6, trailColor: '#7ec8ff', effect: 'frost',
       });
-      game.audio.cast('ice', false);
+      p._iceN = ((p._iceN || 0) + 1) % 4;
+      if (!p._iceN) game.audio.cast('ice', false);
     },
     /* Update 4.0: the Ice Wall is replaced by a Blizzard. For two seconds a
        storm rides with you: everything in it is slowed to a crawl and takes
@@ -519,8 +543,8 @@ const ELEMENTS = [
   {
     id: 'air', name: 'Air', icon: '🜁', color: '#cfe4ff',
     primaryName: 'Gust', heavyName: 'Tornado',
-    desc: 'Gusts fling the weak and shove the rest; charge for a roaming tornado — 10 a second to everything it touches.',
-    cost: 10, heavyCostFrac: 0.35,
+    desc: 'Gusts fling the weak and shove the rest; charge for a roaming tornado. Tornadoes that meet merge and grow — up to an F3 that covers 30×30 tiles.',
+    cost: 10, heavyCostFrac: 0.25,
 
     primary(p, game) {
       p.castProjectile(game, p.aim, {
@@ -531,7 +555,9 @@ const ELEMENTS = [
     },
     /* Update 3.0: the Air heavy is a tornado instead of the screen-wide
        Tempest. It sets down where you point and roams, spinning toward the
-       nearest crowd, dealing 10 damage a second to every enemy it touches. */
+       nearest crowd, dealing 10 damage a second to every enemy it touches.
+       Update 4.1: tornadoes drift toward each other and merge, F0 → F1 → F2
+       → F3 — the last one covers a 30×30-tile area. */
     heavy(p, game) {
       const tx = game.mouseWorld.x, ty = game.mouseWorld.y;
       game.zones.push(new Zone('tornado', tx, ty, {
@@ -715,6 +741,8 @@ Object.assign(CLASSES, {
 
     // The bomb: 10s cooldown, a cloud that makes everything in it dizzy.
     smoke: { cooldown: 10, radius: 120, life: 6, dizzy: 2.5, poison: 5 },
+    // Update 4.1: Ambush Mode's heavy. Full charge: 5–10 enemies, one blow each.
+    flash: { min: 5, max: 10, range: 430, cooldown: 9 },
     ambush: { damage: 100, rehide: 3 },
     heavyCdKey: 'smoke',       // the HUD shows this cooldown on the heavy
     lifeOnKill: 1,
@@ -727,8 +755,9 @@ Object.assign(CLASSES, {
         },
         {
           id: 'ambush', name: 'Ambush Mode', icon: '◐', color: '#9b8cff',
-          desc: 'Vanish: enemies lose you. Your first blow from hiding is a 100-damage critical. You hide again 3s after your last attack.',
+          desc: 'Vanish: enemies lose you. Your first blow from hiding is a 100-damage critical. Hold RMB to full power for a Flash Slash: 5–10 enemies, one blow each (not minibosses or bosses).',
           speedMul: 0.92,
+          heavyName: 'Flash Slash', chargeTime: 0.9, heavyCdKey: 'flash',
         },
       ],
     },
@@ -749,7 +778,10 @@ Object.assign(CLASSES, {
       game.audio.punch(ambush);
     },
 
-    onHeavy(p, game) { p.throwSmoke(game); },
+    onHeavy(p, game, power) {
+      if (p.slotDef && p.slotDef.id === 'ambush') p.flashSlash(game, power);
+      else p.throwSmoke(game);
+    },
 
     drawWeapon(ctx, p, game) {
       // Two wrapped fists; the leading one snaps out on each jab.

@@ -444,6 +444,108 @@ class Dungeon {
     this.placeCages();
     this.placeMerchants();
     this.placeLateProps();
+    this.placePurpleShrines();
+    this.buildArena();
+  }
+
+  /* Update 4.1: purple shrines. Three per map, dormant (invisible, silent)
+     until every red shrine is out. Each one wakes a miniboss; break them all
+     and the gate holds a harder boss. They use their own seeded stream and
+     are appended last, so every older prop keeps its index — and with it
+     every save that points at it. */
+  placePurpleShrines() {
+    const r = U.rng((this.seed ^ 0x51a7e) >>> 0);
+    const pool = this.rooms
+      .filter(room => room.kind !== 'start' && room.kind !== 'boss' && !room.arena
+        && !room.hasRedShrine && room.w >= 9 && room.h >= 8)
+      .sort((a, b) => b.depth - a.depth);
+    // Spread them over the deeper half of the map.
+    const deep = pool.slice(0, Math.max(3, Math.ceil(pool.length / 2)));
+    this.purpleShrineCount = Math.min(3, deep.length);
+    for (let i = 0; i < this.purpleShrineCount; i++) {
+      const room = deep.splice(r.int(0, deep.length), 1)[0];
+      room.hasPurpleShrine = true;
+      const rx = room.x + 2 + r.int(0, Math.max(1, room.w - 4));
+      const ry = room.y + 2 + r.int(0, Math.max(1, room.h - 4));
+      let spot = { x: (rx + 0.5) * TILE, y: (ry + 0.5) * TILE };
+      if (this.isSolidAt(spot.x, spot.y)) spot = { x: room.wx, y: room.wy };
+      this.props.push({
+        type: 'purpleshrine', ...spot, room, used: false, active: false, index: i,
+        minibossType: Shrines.rollMiniboss(r, this.map.number),
+      });
+    }
+  }
+
+  /* Update 4.1: every boss is fought in a 100×100-tile arena. It is carved
+     below the map (extra rows at the bottom, so every existing tile index —
+     and the explored bitmap in old saves — stays exactly where it was) and
+     reached only through the gate, which carries you there. */
+  buildArena() {
+    const A = 100;
+    const baseH = this.h;
+    const newH = baseH + A + 6;
+    const grow = (Old, fill) => {
+      const out = new Old.constructor(this.w * newH);
+      if (fill !== undefined) out.fill(fill);
+      out.set(Old);
+      return out;
+    };
+    this.grid = grow(this.grid, T.WALL);
+    this.roomMap = grow(this.roomMap, -1);
+    this.explored = grow(this.explored, 0);
+    this.baseH = baseH;
+    this.h = newH;
+
+    const ax = Math.max(1, Math.floor((this.w - A) / 2));
+    const ay = baseH + 3;
+    const room = new Room(ax, ay, Math.min(A, this.w - 2), A, 'rect');
+    room.kind = 'arena';
+    room.tier = this.regions.length - 1;
+    room.threat = this.boss ? this.boss.threat : room.tier + this.map.threatBias;
+    room.depth = this.maxDepth + 1;
+    room.spawned = true;
+    room.cleared = true;
+    this.carveRoom(room);
+
+    // A ring of pillars and a scatter of rubble give the space some cover.
+    const r = U.rng((this.seed ^ 0xa7e4a) >>> 0);
+    const cx = room.cx, cy = room.cy;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      for (const rad of [22, 38]) {
+        const tx = Math.round(cx + Math.cos(a + rad * 0.01) * rad), ty = Math.round(cy + Math.sin(a + rad * 0.01) * rad);
+        this.set(tx, ty, T.PILLAR); this.set(tx + 1, ty, T.PILLAR);
+        this.set(tx, ty + 1, T.PILLAR); this.set(tx + 1, ty + 1, T.PILLAR);
+      }
+    }
+    for (let i = 0; i < 90; i++) {
+      const tx = room.x + r.int(0, room.w), ty = room.y + r.int(0, room.h);
+      if (this.at(tx, ty) === T.FLOOR) this.set(tx, ty, T.RUBBLE);
+    }
+    const idx = this.rooms.length;
+    this.rooms.push(room);
+    for (let ty = room.y - 1; ty < room.y + room.h + 1; ty++)
+      for (let tx = room.x - 1; tx < room.x + room.w + 1; tx++)
+        if (this.inBounds(tx, ty)) this.roomMap[this.idx(tx, ty)] = idx;
+    // Braziers all the way round, so the whole floor reads.
+    for (let tx = room.x; tx < room.x + room.w; tx += 6) {
+      this.torches.push({ x: (tx + 0.5) * TILE, y: (room.y + 0.6) * TILE, phase: r() * 10, tier: room.tier });
+      this.torches.push({ x: (tx + 0.5) * TILE, y: (room.y + room.h - 0.6) * TILE, phase: r() * 10, tier: room.tier });
+    }
+    for (let ty = room.y + 6; ty < room.y + room.h - 3; ty += 6) {
+      this.torches.push({ x: (room.x + 0.6) * TILE, y: (ty + 0.5) * TILE, phase: r() * 10, tier: room.tier });
+      this.torches.push({ x: (room.x + room.w - 0.6) * TILE, y: (ty + 0.5) * TILE, phase: r() * 10, tier: room.tier });
+    }
+    this.arena = room;
+    // Where you arrive (south) and where the boss waits (centre-north).
+    this.arenaEntry = { x: room.wx, y: (room.y + room.h - 24) * TILE };
+    this.arenaBoss = { x: room.wx, y: (room.y + room.h / 2) * TILE };
+  }
+
+  inArena(x, y) {
+    if (!this.arena) return false;
+    const tx = x / TILE, ty = y / TILE, a = this.arena;
+    return tx >= a.x - 1 && tx < a.x + a.w + 1 && ty >= a.y - 1 && ty < a.y + a.h + 1;
   }
 
   /* Update 4.0 props: the Ninja's class shrine and the new companions'

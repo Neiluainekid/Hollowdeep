@@ -153,6 +153,7 @@ const Shrines = {
       case 'classshrine': return { icon: prop.shrine.icon, color: prop.shrine.color, label: 'class shrine' };
       case 'yellowshrine': return { icon: '◆', color: '#ffd479', label: 'yellow shrine' };
       case 'corruptshrine': return { icon: '✖', color: '#b05cff', label: 'corrupted shrine' };
+      case 'purpleshrine': return { icon: '♦', color: '#d070ff', label: 'purple shrine', big: true };
       case 'shrine': return { icon: '✧', color: '#7ea8ff', label: 'boon shrine' };
       case 'gate': return { icon: '★', color: '#ffffff', label: 'boss gate', big: true };
       case 'chest': return { icon: '▮', color: '#e2b34a', label: 'chest' };
