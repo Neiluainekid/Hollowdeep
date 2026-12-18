@@ -1043,4 +1043,32 @@ Art.player = {
     ctx.restore();
     void time;
   },
+
+  /* Update 5.0: the Ninja's Blitz trail. Each afterimage is an outline of
+     the body where you were, in its own hue, so the trail runs through the
+     rainbow; `life` is how long each one lasts, for the fade. */
+  drawGhosts(ctx, p, ghosts, life) {
+    const b = Art.player.build[p.classId] || Art.player.build.melee;
+    ctx.save();
+    ctx.lineWidth = 1.6;
+    for (const g of ghosts) {
+      const k = U.clamp(g.t / life, 0, 1);
+      const col = `hsl(${Math.round(g.hue)}, 100%, 65%)`;
+      ctx.globalAlpha = k * 0.7;
+      ctx.strokeStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 6;
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.scale(Math.cos(g.aim) < 0 ? -1 : 1, 1);
+      ctx.strokeRect(-b.w / 2, -b.h * 0.34, b.w, b.h * 0.84);
+      ctx.beginPath();
+      ctx.moveTo(-b.w * 0.22, b.h * 0.5); ctx.lineTo(-b.w * 0.28, b.h * 0.72);
+      ctx.moveTo(b.w * 0.22, b.h * 0.5); ctx.lineTo(b.w * 0.28, b.h * 0.72);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -b.h * 0.64, b.headR + 1, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  },
 };

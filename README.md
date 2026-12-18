@@ -52,6 +52,29 @@ its own Forgotten Shrine boons.
   same with the keyboard, mouse and touch controls; other classes are
   unaffected.
 
+### Ninja
+
+- **Blitz**, a third mode on top of either stance (Open Fists or Ambush
+  Mode). **Double-tap `SPACE`** (two taps within 0.3 s) to turn it on, and
+  double-tap again to turn it off. On touch, double-tap the **PARRY**
+  button. The first tap still parries at once, so nothing is lost.
+  - **In Blitz:** **+50% movement speed** and **+10% Fists damage**, with a
+    trail of **rainbow afterimages** whenever you move and a *BLITZ* status
+    tag under the bars.
+  - **The cost:** stamina **does not regenerate**, it **drains 15 per
+    second while you move**, and every stamina cost (Shadow Step and the
+    rest) is **×1.5** — your stamina burns 1.5× faster.
+  - **The crash:** turning Blitz off — or running out of stamina, which ends
+    it on its own — takes **90% of your current stamina** away for **2
+    seconds** (no regeneration meanwhile; it comes back after), and you take
+    **20% more damage** for those 2 seconds. A *BLITZ CRASH* tag counts it
+    down. Blitz cannot be restarted until the crash is over.
+  - In **Ambush Mode**, bursting into Blitz gives you away once; you hide
+    again after the usual quiet 3 seconds, and stay unseen while you blitz.
+- The class card, the stance descriptions in the wheel and the opening tip
+  mention it. Other classes are unaffected; Space is still just Parry for
+  them.
+
 ## Update 4.1 — Mobile Improvements and More Adventures
 
 ### Mobile
@@ -297,7 +320,7 @@ then visit `http://localhost:8123`.
 | `LMB` (hold to repeat) | Primary attack — Swing / Pebble |
 | `RMB` (hold to charge, release) | Heavy attack — Cleave / Piercing Shot |
 | `SHIFT` | Dash / Roll — costs energy, grants brief invulnerability |
-| `SPACE` | Parry — a short window that negates blue attacks |
+| `SPACE` | Parry — a short window that negates blue attacks. As the Ninja, **double-tap** to toggle **Blitz** |
 | `R` | Tap to cycle your loadout, hold to pick from the wheel |
 | `E` | Interact with chests, fountains, shrines, merchants, the Warden's Gate — and John Space |
 | `M` | Music on / off |
@@ -319,7 +342,7 @@ can use either. On a desktop nothing changes.
 | Right half of the screen | Aim stick — push it to attack that way. Without it, you aim at your **locked target** (red crosshair) |
 | **ATTACK** | Hold to keep attacking your locked target — no aim stick needed |
 | **HEAVY** | Hold to charge, release to fire; drag while holding to aim it. Shows a cooldown sweep |
-| **DASH** · **PARRY** | As the keys. The parry window is 25% wider on touch |
+| **DASH** · **PARRY** | As the keys. The parry window is 25% wider on touch. As the Ninja, double-tap **PARRY** to toggle **Blitz** |
 | **LOCK** | Switch the lock to the next enemy |
 | **Ability** (shows your loadout icon) | Tap to cycle, hold and drag to pick from the wheel |
 | **USE** | Interact — lights up when there is something to use. The prompt at the bottom of the screen is tappable too |

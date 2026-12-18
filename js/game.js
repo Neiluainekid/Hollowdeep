@@ -15,6 +15,7 @@ class Game {
     this.fx = new FX();
     this.audio = new Audio2();
     this.state = 'title';            // title | playing | levelup | paused | map | end
+    this._lastParryTap = -Infinity;  // Update 5.0: double-tap Space (Ninja's Blitz)
     // lPressed/rPressed latch a click that begins and ends inside one frame,
     // so a very fast tap still produces an attack.
     this.input = {
@@ -156,7 +157,7 @@ class Game {
       }
       if (e.code in keyMap) { this.input[keyMap[e.code]] = 1; e.preventDefault(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { this.input.dash = true; e.preventDefault(); }
-      if (e.code === 'Space' && !e.repeat) { this.input.parry = true; this.input.parryPressed = true; e.preventDefault(); }
+      if (e.code === 'Space' && !e.repeat) { this.parryTap(); e.preventDefault(); }
       if (e.code === 'KeyE') this.interact();
       if (e.code === 'KeyM' && !e.repeat) this.toggleMusic();
       if (e.code === 'KeyR' && !e.repeat) this.openRoulette();
@@ -201,6 +202,24 @@ class Game {
     document.getElementById('invNext').onclick = () => this.cycleInventory(1);
     document.getElementById('againBtn').onclick = () => location.reload();
     document.getElementById('musicBtn').onclick = () => this.toggleMusic();
+  }
+
+  /* Space, or the PARRY button: every tap parries at once. Update 5.0: as
+     the Ninja, a second tap inside the class's Blitz window toggles Blitz
+     too — the first tap is never held back to wait for it. */
+  parryTap() {
+    this.input.parry = true;
+    this.input.parryPressed = true;
+    const p = this.player;
+    const b = p && p.blitzDef;
+    if (!b || this.state !== 'playing') return;
+    const now = performance.now() / 1000;
+    if (now - this._lastParryTap <= b.tapWindow) {
+      this._lastParryTap = -Infinity;   // a third tap starts a new pair
+      p.toggleBlitz(this);
+    } else {
+      this._lastParryTap = now;
+    }
   }
 
   // M, or the pause menu: music on and off (remembered between visits).
@@ -2214,8 +2233,8 @@ class Game {
         ? (this.boss ? this.boss.def.name : 'The Arena') : this.dungeon.regionName(this.currentRoom.tier))
       : '…');
 
-    const heavyCost = p.cls.heavy.cost * p.costMul * 0.35;
-    const mobCost = p.cls.mobility.cost * p.mobCostMul;
+    const heavyCost = p.cls.heavy.cost * p.costMul * p.staminaCostMul * 0.35;
+    const mobCost = p.cls.mobility.cost * p.mobCostMul * p.staminaCostMul;
     text('ab1Name', p.primaryLabel);
     if (p.heavyCdKey) {
       // A heavy on its own clock (the Ninja's smoke) shows the countdown.
@@ -3400,6 +3419,9 @@ class Game {
       }
     }
 
+    // Blitz: rainbow afterimages of the Ninja, behind the body.
+    if (p.blitzGhosts.length) Art.player.drawGhosts(ctx, p, p.blitzGhosts, BLITZ_GHOST.life);
+
     // Body — per-class silhouette with a walk cycle, from js/art.js.
     if (p.iframes > 0 && Math.floor(this.time * 24) % 2 === 0) ctx.globalAlpha = 0.45;
     // Unseen: a faint shimmer in the air where the Ninja is.
@@ -3777,6 +3799,12 @@ class Game {
       tags.push([`FROSTBITE BUILDING — NEXT BLIZZARD BITES · ${p.frostChainLeft(this).toFixed(1)}s`, FROSTBITE.color]);
     }
     if (p.ward > 0) tags.push(['MIRROR WARD', '#cfe8ff']);
+    if (p.blitz) {
+      tags.push([`BLITZ — +${Math.round((p.blitzDef.speedMul - 1) * 100)}% SPEED · NO STAMINA REGEN`, p.blitzDef.color]);
+    }
+    if (p.blitzCrash) {
+      tags.push([`BLITZ CRASH — +${Math.round(p.blitzDef.crashDmgTaken * 100)}% DAMAGE · ${p.blitzCrash.t.toFixed(1)}s`, '#ffb070']);
+    }
     if (p.cls.ambush && p.slotDef && p.slotDef.id === 'ambush') {
       tags.push(p.hidden ? ['UNSEEN — NEXT HIT IS AN AMBUSH', '#b8a8ff']
         : [`SEEN · HIDING IN ${Math.max(0, p.cls.ambush.rehide * p.rehideMul - p.hideT).toFixed(1)}s`, '#8f86b0']);

@@ -739,31 +739,45 @@ Object.assign(CLASSES, {
     // Update 4.1: Ambush Mode's heavy. Full charge: 5–10 enemies, one blow each.
     flash: { min: 5, max: 10, range: 430, cooldown: 9 },
     ambush: { damage: 100, rehide: 3 },
-    heavyCdKey: 'smoke',       // the HUD shows this cooldown on the heavy
+    // Update 5.0: Blitz, a toggle on top of either stance (double-tap Space).
+    // Faster and harder-hitting, but it eats stamina; ending it crashes you.
+    // Kept here as named numbers so boons can tune them.
+    blitz: {
+      speedMul: 1.5,          // movement speed
+      punchMul: 1.1,          // Fists damage
+      drainPerSec: 15,        // stamina lost per second while moving
+      costMul: 1.5,           // every stamina cost (dash, ...)
+      crashFrac: 0.9,         // ending Blitz takes this share of current stamina...
+      crashSecs: 2,           // ...for this long (no regen), then gives it back
+      crashDmgTaken: 0.2,     // and you take this much more damage meanwhile
+      tapWindow: 0.3,         // seconds between the two Space taps
+      color: '#ff7ad9',
+    },
+    heavyCdKey: 'smoke',      // the HUD shows this cooldown on the heavy
     lifeOnKill: 1,
 
     loadout: {
       kind: 'stance', label: 'Stance', options: [
         {
           id: 'fists', name: 'Open Fists', icon: '✊', color: '#d8d2c4',
-          desc: 'Quick alternating jabs. Every enemy can see you.',
+          desc: 'Quick alternating jabs. Every enemy can see you. Double-tap Space for Blitz.',
         },
         {
           id: 'ambush', name: 'Ambush Mode', icon: '◐', color: '#9b8cff',
-          desc: 'Vanish: enemies lose you. Your first blow from hiding is a 100-damage critical. Hold RMB to full power for a Flash Slash: 5–10 enemies, one blow each (not minibosses or bosses).',
+          desc: 'Vanish: enemies lose you. Your first blow from hiding is a 100-damage critical. Hold RMB to full power for a Flash Slash: 5–10 enemies, one blow each (not minibosses or bosses). Double-tap Space for Blitz.',
           speedMul: 0.92,
           heavyName: 'Flash Slash', chargeTime: 0.9, heavyCdKey: 'flash',
         },
       ],
     },
 
-    blurb: 'Smoke turns them on each other. Strike unseen for a 100-damage critical.',
+    blurb: 'Smoke turns them on each other. Strike unseen for a 100-damage critical. Double-tap Space to Blitz: +50% speed, +10% punches, but it burns stamina.',
 
     onPrimary(p, game) {
       const a = this.primary;
       const ambush = p.isUnseen();
       p.startSwing(game, {
-        damage: a.damage * p.power,
+        damage: a.damage * p.power * (p.blitz ? this.blitz.punchMul : 1),
         range: a.range * p.rangeMul,
         arc: a.arc * p.arcMul,
         knock: a.knock * p.knockMul,

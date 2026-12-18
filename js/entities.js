@@ -66,6 +66,14 @@ const FROSTBITE = {
   color: '#9fdcff',
 };
 
+/* Update 5.0: the Ninja's Blitz afterimages (the rules live on the class's
+   `blitz` block in weapons.js; these are only how the trail looks). */
+const BLITZ_GHOST = {
+  every: 0.06,        // seconds between afterimages while moving
+  life: 0.35,         // how long each one lingers
+  hueSpeed: 540,      // degrees of hue per second, so the trail cycles
+};
+
 class Player {
   constructor(classId, x, y) {
     const c = CLASSES[classId];
@@ -185,6 +193,10 @@ class Player {
     this.frostStacks = 0;                // Blizzards cast in a row (Mage)
     this.frostLastT = -Infinity;         // game time of the last Blizzard
     this.frostbiteT = 0;                 // Frostbite: 24% slower while > 0
+    this.blitz = false;                  // Ninja: Blitz toggle is on
+    this.blitzCrash = null;              // { amount, t }: stamina held after Blitz ends
+    this.blitzGhosts = [];               // rainbow afterimages while blitzing
+    this._ghostT = 0;
 
     this._q = [];   // reusable scratch buffer for spatial queries
   }
@@ -327,6 +339,76 @@ class Player {
     this.hideT = 0;
   }
 
+  /* ---------------- Update 5.0: the Ninja's Blitz ----------------
+     A toggle on top of either stance. Faster, harder punches, but stamina
+     never regenerates, drains while you move and every cost is higher.
+     Ending it — by choice or by running dry — is a crash: most of your
+     stamina is held back for a moment, and you take more damage meanwhile. */
+
+  get blitzDef() { return this.cls.blitz || null; }
+  get isBlitzCrashed() { return !!this.blitzCrash; }
+  // Every stamina cost is scaled by this (dash, heavy, primary).
+  get staminaCostMul() { return this.blitz ? this.blitzDef.costMul : 1; }
+
+  toggleBlitz(game) {
+    const b = this.blitzDef;
+    if (!b || this.dead) return;
+    if (this.blitz) { this.endBlitz(game); return; }
+    if (this.blitzCrash) {
+      game.fx.text(this.x, this.y - 30, `blitz crash ${this.blitzCrash.t.toFixed(1)}s`, '#8fa0b8', 12);
+      return;
+    }
+    if (this.energy <= 0) {
+      game.fx.text(this.x, this.y - 26, 'no ' + this.cls.energyName.toLowerCase(), '#8fa0b8', 12);
+      return;
+    }
+    this.blitz = true;
+    this._ghostT = 0;
+    // Bursting into a sprint gives a hidden Ninja away; Ambush re-hides as usual.
+    if (this.cls.ambush) this.reveal();
+    game.fx.ring(this.x, this.y, 30, b.color, 22);
+    game.fx.text(this.x, this.y - 44, 'BLITZ', b.color, 18);
+    game.audio.blitzOn();
+  }
+
+  endBlitz(game) {
+    const b = this.blitzDef;
+    if (!this.blitz) return;
+    this.blitz = false;
+    const amount = this.energy * b.crashFrac;
+    this.energy -= amount;
+    this.blitzCrash = { amount, t: b.crashSecs };
+    game.fx.text(this.x, this.y - 44, 'BLITZ CRASH', '#ffb070', 16);
+    game.audio.blitzOff();
+  }
+
+  updateBlitz(dt, game, moving) {
+    const b = this.blitzDef;
+    if (!b) return;
+    if (this.blitzCrash) {
+      this.blitzCrash.t -= dt;
+      if (this.blitzCrash.t <= 0) {
+        this.energy = Math.min(this.maxEnergy, this.energy + this.blitzCrash.amount);
+        this.blitzCrash = null;
+      }
+    }
+    for (const g of this.blitzGhosts) g.t -= dt;
+    while (this.blitzGhosts.length && this.blitzGhosts[0].t <= 0) this.blitzGhosts.shift();
+    if (!this.blitz) return;
+    if (moving) {
+      this.energy = Math.max(0, this.energy - b.drainPerSec * dt);
+      this._ghostT -= dt;
+      if (this._ghostT <= 0) {
+        this._ghostT = BLITZ_GHOST.every;
+        this.blitzGhosts.push({
+          x: this.x, y: this.y + Math.sin(this.bob) * 1.6, aim: this.aim,
+          hue: (game.time * BLITZ_GHOST.hueSpeed) % 360, t: BLITZ_GHOST.life,
+        });
+      }
+    }
+    if (this.energy <= 0) this.endBlitz(game);
+  }
+
   // The bomb: a cloud that leaves everything in it dizzy enough to attack
   // its own side. Ten seconds between bombs.
   throwSmoke(game) {
@@ -407,7 +489,8 @@ class Player {
   get speedMul() {
     const mode = this.slotDef && this.slotDef.speedMul ? this.slotDef.speedMul : 1;
     const frost = this.frostbiteT > 0 ? 1 - FROSTBITE.slow : 1;
-    return this.moveMul * (1 + this.equipSpeed) * mode * frost;
+    const blitz = this.blitz ? this.blitzDef.speedMul : 1;
+    return this.moveMul * (1 + this.equipSpeed) * mode * frost * blitz;
   }
 
   // Loadout modes can carry a flat health bonus (the Double Sword's +10).
@@ -641,7 +724,8 @@ class Player {
       gold: this.gold, kills: this.kills,
       weaponLevel: this.weaponLevel, weaponTier: this.weaponTier,   // both 1-based
       perks: this.perksTaken.slice(),
-      hp: this.hp, energy: this.energy, mana: this.mana,
+      // Stamina held by a Blitz crash is given back, not lost, on save.
+      hp: this.hp, energy: this.energy + (this.blitzCrash ? this.blitzCrash.amount : 0), mana: this.mana,
       slot: this.slot,
       x: this.x, y: this.y,
       bag: this.bag.slice(),
@@ -734,6 +818,7 @@ class Player {
   takeDamage(n, game, srcX, srcY) {
     if (this.iframes > 0 || this.dead) return;
     if (this.prejudgedT > 0) n *= 1.3;       // Judgement's Prejudice
+    if (this.blitzCrash) n *= 1 + this.blitzDef.crashDmgTaken;   // Blitz crash
     if (this.hidden) this.reveal();          // getting hit gives a Ninja away
     let dr = this.dr;
     if (this.wardedByMinions && game.minions.some(m => !m.dead)) dr = 1 - (1 - dr) * 0.86;
@@ -789,7 +874,9 @@ class Player {
       this.mana = Math.min(this.maxMana, this.mana + this.cls.manaRegen * this.regenMul * dt);
     }
     for (const k in this.minionCds) this.minionCds[k] = Math.max(0, this.minionCds[k] - dt);
-    this.energy = Math.min(this.maxEnergy, this.energy + this.cls.energyRegen * this.regenMul * dt);
+    if (!this.blitz && !this.blitzCrash) {
+      this.energy = Math.min(this.maxEnergy, this.energy + this.cls.energyRegen * this.regenMul * dt);
+    }
 
     this.aim = U.angle(this.x, this.y, game.mouseWorld.x, game.mouseWorld.y);
 
@@ -826,6 +913,7 @@ class Player {
 
     moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
     if (len > 0 || this.dashT > 0) this.bob += dt * (this.dashT > 0 ? 22 : 11);
+    this.updateBlitz(dt, game, len > 0 || this.dashT > 0);
 
     // --- parry ---
     if (input.parry || input.parryPressed) {
@@ -838,7 +926,7 @@ class Player {
     const mob = this.cls.mobility;
     if (input.dash) {
       input.dash = false;   // consume the press even if it can't fire yet
-      const cost = mob.cost * this.mobCostMul;
+      const cost = mob.cost * this.mobCostMul * this.staminaCostMul;
       if (this.dashLockT > 0) {
         game.fx.text(this.x, this.y - 30, `dash locked ${this.dashLockT.toFixed(1)}s`, '#8fa0b8', 12);
       } else if (this.mobCd <= 0 && this.dashT <= 0 && this.energy >= cost) {
@@ -887,7 +975,7 @@ class Player {
 
   primaryAttack(game) {
     const a = this.cls.primary;
-    const cost = a.cost * this.costMul;
+    const cost = a.cost * this.costMul * this.staminaCostMul;
     if (cost > 0 && !this.spendEnergy(cost)) return;
     const s = this.slotDef;
     this.attackCd = (s && s.primaryCd ? s.primaryCd : a.cd) * this.cooldownScale;
@@ -899,7 +987,7 @@ class Player {
   releaseHeavy(game) {
     const h = this.cls.heavy;
     const power = U.clamp(this.chargeT / this.heavyChargeTime, 0.35, 1);
-    const cost = h.cost * power * this.costMul;
+    const cost = h.cost * power * this.costMul * this.staminaCostMul;
     if (this.energy < cost) {
       game.fx.text(this.x, this.y - 26, 'no ' + this.cls.energyName.toLowerCase(), '#8fa0b8', 12);
       return;

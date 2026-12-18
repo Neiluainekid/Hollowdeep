@@ -185,7 +185,7 @@ class TouchControls {
         g.input.rPressed = true;
         break;
       case 'dash': g.input.dash = true; break;
-      case 'parry': g.input.parry = true; g.input.parryPressed = true; setTimeout(() => { g.input.parry = false; }, 90); break;
+      case 'parry': g.parryTap(); setTimeout(() => { g.input.parry = false; }, 90); break;
       case 'ability':
         this.capture(e);
         this.ability = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0, el };
@@ -399,7 +399,7 @@ class TouchControls {
     // Cooldown sweeps on the buttons, so you never tap a dead one.
     const mob = p.cls.mobility;
     const dashCd = p.dashLockT > 0 ? 1 : p.mobCd > 0 ? p.mobCd / (mob.cd * p.mobCdMul) : 0;
-    const dashEmpty = p.energy < mob.cost * p.mobCostMul;
+    const dashEmpty = p.energy < mob.cost * p.mobCostMul * p.staminaCostMul;
     this.setCd('dash', dashCd, dashEmpty);
     const hk = p.heavyCdKey;
     const hcd = hk ? (p.minionCds[hk] || 0) : 0;

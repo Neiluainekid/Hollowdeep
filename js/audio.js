@@ -349,6 +349,18 @@ class Audio2 {
     this.noise({ dur: 0.25, gain: 0.12, from: 3000, to: 600, q: 2 });
   }
 
+  // Update 5.0: the Ninja's Blitz kicking in, and the crash when it ends.
+  blitzOn() {
+    [520, 780, 1170].forEach((f, i) => setTimeout(() => this.blip(f, 0.07, 0.08, 'triangle'), i * 40));
+    this.noise({ dur: 0.25, gain: 0.08, from: 1200, to: 6000, q: 1.2, type: 'bandpass' });
+  }
+
+  blitzOff() {
+    this.blip(330, 0.12, 0.1, 'sawtooth');
+    this.blip(165, 0.2, 0.09, 'triangle');
+    this.noise({ dur: 0.3, gain: 0.1, from: 2400, to: 300, q: 0.9 });
+  }
+
   coin() {
     if (!this.limit('coin', 0.03)) return;
     this.blip(1320, 0.05, 0.05, 'triangle');
