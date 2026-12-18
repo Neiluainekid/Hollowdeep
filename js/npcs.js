@@ -727,18 +727,66 @@ class Companion {
     if (k.t > 0.4) { this.punch = null; this.vx *= 0.2; this.vy *= 0.2; }
   }
 
+  /* Update 5.0: companions are drawn on the four-limb rig (Art.ally in
+     js/art.js). The art reads this persistent proxy — refreshed each frame,
+     never reallocated — so walk, strike, clap and skill poses come from the
+     timers the companion already keeps. `_art` also remembers the peak of
+     each timer to turn it into progress; nothing here feeds back into play. */
+  artProxy(time) {
+    let a = this._art;
+    if (!a) {
+      a = this._art = {
+        type: this.kind === 'johnspace' ? 'johnspace' : 'ally', kind: this.kind,
+        radius: this.radius, def: { dark: this.def.dark, color: this.def.color },
+        face: 0, aim: 0, vx: 0, vy: 0, bob: 0, flash: 0, atk: null, aggro: true,
+        companion: true, enraged: false, fighting: false,
+        swingK: -1, clapK: -1, skillK: 0, jab: 0, jabSide: 1, uppercut: 0,
+        _sw: 0, _swPeak: 0.22, _cl: 0, _clPeak: 0.5, _sk: this.skillCd, _skT: 0, _t: time,
+      };
+    }
+    const dt = U.clamp(time - a._t, 0, 0.1);
+    a._t = time;
+    if (this.swing > a._sw + 1e-6) a._swPeak = this.swing;
+    a._sw = this.swing;
+    if (this.clap > a._cl + 1e-6) a._clPeak = this.clap;
+    a._cl = this.clap;
+    // A skill going on cooldown is a skill just used.
+    if (this.skillCd > a._sk + 0.5) a._skT = 0.6;
+    a._sk = this.skillCd;
+    a._skT = Math.max(0, a._skT - dt);
+    const moving = Math.hypot(this.vx, this.vy) > 12;
+    const face = this.punch ? this.punch.angle
+      : this.swing > 0 && this.swingAngle !== undefined ? this.swingAngle
+        : moving ? Math.atan2(this.vy, this.vx) : (this._face || 0);
+    this._face = face;
+    a.face = face; a.aim = face;
+    a.vx = this.vx; a.vy = this.vy; a.bob = this.bob; a.flash = this.flash;
+    a.radius = this.radius;
+    a.swingK = this.swing > 0 ? 1 - this.swing / a._swPeak : -1;
+    a.clapK = this.clap > 0 ? 1 - this.clap / a._clPeak : -1;
+    a.skillK = (this.kind === 'medic' || this.kind === 'glasssaint' || this.kind === 'sergeant')
+      ? Math.sin(Math.min(1, a._skT / 0.6) * Math.PI) : 0;
+    a.fighting = this.swing > 0 || !!this.punch || !!this.combo || !!this.well || !!this.leap || !!this.flurry || this.inFight;
+    // John: alternating jabs on the combo, the punch thrown full, both fists
+    // up for the well, the leap and the uppercut.
+    a.jab = this.punch ? 1 : this.swing > 0 ? Math.sin(Math.max(0, a.swingK) * Math.PI) : 0;
+    a.jabSide = this.combo ? (this.combo.step % 2 ? 1 : -1) : this.flurry ? (this.flurry.hits % 2 ? 1 : -1) : 1;
+    a.uppercut = this.well || this.leap ? 0.3 : (this.uppercut || 0);
+    return a;
+  }
+
   draw(ctx, time) {
     if (this.kind === 'johnspace') { this.drawJohn(ctx, time); return; }
-    const y = this.y + Math.sin(this.bob) * 1.8;
+    const y = this.y;
     const r = this.radius;
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,.34)';
     ctx.beginPath();
-    ctx.ellipse(this.x, this.y + r * 0.85, r * 0.85, r * 0.32, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y + r * 0.95, r * 0.85, r * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Slash arc while striking.
-    if (this.swing > 0 && this.swingAngle !== undefined) {
+    if (this.swing > 0 && this.swingAngle !== undefined && !this.def.ranged) {
       const prog = 1 - this.swing / 0.22;
       ctx.globalAlpha = (1 - prog) * 0.6;
       ctx.strokeStyle = this.def.color;
@@ -750,90 +798,32 @@ class Companion {
       ctx.globalAlpha = 1;
     }
 
-    const body = this.flash > 0 ? '#ffffff' : this.def.color;
-    ctx.fillStyle = body;
-    ctx.shadowBlur = 9;
-    ctx.shadowColor = this.def.color;
-    const w = r * 1.35, h = r * 1.85;
-    ctx.fillRect(this.x - w / 2, y - h / 2, w, h);
-    ctx.beginPath();
-    ctx.arc(this.x, y - h / 2 - r * 0.42, r * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
+    // The body: on the rig, dressed as what it is (Art.ally).
+    Art.drawEnemy(ctx, this.artProxy(time), this.x, y, time, this.flash > 0 ? '#ffffff' : this.def.color);
 
-    // Bare hands, held out — the Disgraced One's whole gimmick.
-    if (this.kind === 'disgraced') {
-      ctx.fillStyle = '#e8dcc4';
-      for (const side of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(this.x + side * (w * 0.7), y - 1, r * 0.28, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    // Switcher claps: the hands meet.
-    if (this.kind === 'switcher') {
-      const spread = this.clap > 0 ? 0.15 : 0.7;
-      ctx.fillStyle = '#e8dcf5';
-      for (const side of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(this.x + side * (w * spread), y - 2, r * 0.26, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (this.clap > 0) {
-        ctx.globalAlpha = Math.min(1, this.clap / 0.35);
-        ctx.strokeStyle = '#d8b8f5';
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(this.x, y, r * 2.2, 0, Math.PI * 2); ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-    }
-
-    // Update 4.0 companions wear what they are.
-    const hx = this.x, top = y - h / 2;
-    if (this.kind === 'medic') {
-      ctx.fillStyle = '#d42a2a';
-      ctx.fillRect(hx - 2, y - 7, 4, 12); ctx.fillRect(hx - 6, y - 3, 12, 4);   // red cross
-      ctx.fillStyle = '#d42a2a';
-      ctx.fillRect(hx - r * 0.55, top - r * 0.62, r * 1.1, r * 0.2);              // headband
-    } else if (this.kind === 'sergeant') {
-      ctx.fillStyle = '#4a5a2a';
-      ctx.beginPath(); ctx.arc(hx, top - r * 0.5, r * 0.68, Math.PI, 0); ctx.fill();   // helmet
-      const a = this.swingAngle || 0;
-      ctx.save(); ctx.translate(hx, y); ctx.rotate(a);
-      ctx.fillStyle = '#2a2a2e'; ctx.fillRect(4, -2, 20, 4); ctx.restore();       // rifle
-    } else if (this.kind === 'emberknight') {
-      ctx.fillStyle = '#3a2418';
-      ctx.fillRect(hx - w / 2, y - h / 2, w, h * 0.32);                          // pauldrons
-      const a = this.swingAngle || 0;
-      ctx.save(); ctx.translate(hx, y); ctx.rotate(a);
-      ctx.shadowBlur = 14; ctx.shadowColor = '#ff8a3c';
-      ctx.fillStyle = '#ffb347'; ctx.fillRect(6, -2, 26, 4);                     // burning blade
-      ctx.restore();
-    } else if (this.kind === 'glasssaint') {
-      ctx.globalAlpha = 0.5 + Math.sin(time * 3) * 0.2;
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(hx, top - r * 0.42, r * 0.95, 0, Math.PI * 2); ctx.stroke();   // halo
+    // Switcher's clap rings out.
+    if (this.kind === 'switcher' && this.clap > 0) {
+      ctx.globalAlpha = Math.min(1, this.clap / 0.35);
+      ctx.strokeStyle = '#d8b8f5';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(this.x, y, r * 2.2, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    ctx.fillStyle = 'rgba(20,16,24,.85)';
-    ctx.fillRect(this.x - 3.6, y - h / 2 - r * 0.55, 2.3, 2.3);
-    ctx.fillRect(this.x + 1.3, y - h / 2 - r * 0.55, 2.3, 2.3);
-
+    const top = y - r * 1.9;
     // Health pip so you know when to find a fountain.
     if (this.hp < this.maxHp) {
       ctx.fillStyle = 'rgba(0,0,0,.6)';
-      ctx.fillRect(this.x - 15, y - h / 2 - 15, 30, 4);
+      ctx.fillRect(this.x - 15, top - 8, 30, 4);
       ctx.fillStyle = this.hp / this.maxHp < 0.35 ? '#e1553c' : this.def.color;
-      ctx.fillRect(this.x - 15, y - h / 2 - 15, 30 * (this.hp / this.maxHp), 4);
+      ctx.fillRect(this.x - 15, top - 8, 30 * (this.hp / this.maxHp), 4);
     }
     ctx.fillStyle = 'rgba(232,226,212,.55)';
     ctx.font = '9px system-ui';
     ctx.textAlign = 'center';
-    ctx.fillText(`${this.def.name} · Lv ${this.level}`, this.x, y + h / 2 + 13);
+    ctx.fillText(`${this.def.name} · Lv ${this.level}`, this.x, y + r * 1.25 + 13);
     ctx.restore();
-    this.drawBark(ctx, this.x, y - h / 2 - r * 1.6);
-    void time;
+    this.drawBark(ctx, this.x, top - r * 0.4);
   }
 
   // A speech bubble over the head.
@@ -860,26 +850,23 @@ class Companion {
 
   /* Update 4.0: John Space looks like John Space on your side too — the same
      body he wears standing neutral in the deep, not a generic blue figure.
-     His fists come up when he is fighting. */
+     His fists come up when he is fighting. Update 5.0: on the rig, the jabs
+     are his arms (alternating on the Orbit Combo, thrown full on the Space
+     Punch), and the afterimages are his silhouette. */
   drawJohn(ctx, time) {
     const r = this.radius;
-    const fighting = this.swing > 0 || !!this.punch || !!this.combo || !!this.well || !!this.leap;
-    const face = this.punch ? this.punch.angle
-      : this.swingAngle !== undefined && this.swing > 0 ? this.swingAngle
-      : Math.hypot(this.vx, this.vy) > 12 ? Math.atan2(this.vy, this.vx) : (this._face || 0);
-    this._face = face;
+    const a = this.artProxy(time);
+    const face = a.face;
     const hop = this.hop || 0;
     ctx.save();
     // Afterimages from the punch and the leap.
     for (const g of this.ghosts) {
-      ctx.globalAlpha = U.clamp(g.t / 0.25, 0, 1) * 0.35;
-      ctx.fillStyle = this.def.color;
-      ctx.beginPath(); ctx.ellipse(g.x, g.y - r * 0.2, r * 0.6, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+      Art.ally.ghost(ctx, g.x, g.y, r, face, this.def.color, U.clamp(g.t / 0.25, 0, 1) * 0.35);
     }
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0,0,0,.34)';
     ctx.beginPath();
-    ctx.ellipse(this.x, this.y + r * 0.85, r * 0.85 * (1 - hop / 200), r * 0.32 * (1 - hop / 200), 0, 0, Math.PI * 2);
+    ctx.ellipse(this.x, this.y + r * 0.95, r * 0.85 * (1 - hop / 200), r * 0.32 * (1 - hop / 200), 0, 0, Math.PI * 2);
     ctx.fill();
     // The Gravity Well: rings collapsing in on him, arms raised.
     if (this.well) {
@@ -892,25 +879,7 @@ class Companion {
       }
       ctx.globalAlpha = 1;
     }
-    const proxy = {
-      type: 'johnspace', radius: r, def: { dark: this.def.dark, color: this.def.color },
-      face, vx: this.vx, vy: this.vy, bob: this.bob, flash: this.flash,
-      enraged: false, companion: true, fighting, atk: null, aggro: true,
-    };
-    Art.drawEnemy(ctx, proxy, this.x, this.y - hop, time, this.flash > 0 ? '#ffffff' : this.def.color);
-    // Fists: alternating jabs on the combo, a rising arc on the uppercut.
-    if (this.combo || this.swing > 0) {
-      const step = this.combo ? this.combo.step : 2;
-      const side = step % 2 ? 1 : -1;
-      const ext = this.swing > 0 ? (this.swing / 0.16) * r * 1.2 : 0;
-      const a = face + side * 0.35;
-      ctx.fillStyle = '#e8dcc4';
-      ctx.beginPath(); ctx.arc(this.x + Math.cos(a) * (r * 0.9 + ext), this.y - hop + Math.sin(a) * (r * 0.9 + ext), r * 0.32, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 0.5;
-      ctx.strokeStyle = this.def.color; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(this.x, this.y - hop); ctx.lineTo(this.x + Math.cos(a) * (r * 0.9 + ext), this.y - hop + Math.sin(a) * (r * 0.9 + ext)); ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
+    Art.drawEnemy(ctx, a, this.x, this.y - hop, time, this.flash > 0 ? '#ffffff' : this.def.color);
     if (this.uppercut > 0) {
       ctx.globalAlpha = this.uppercut / 0.3;
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;

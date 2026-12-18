@@ -1384,6 +1384,7 @@ class Game {
     for (const id of Object.values(others)) if (id) this.player.bag.push(id);
     c.equip = Gear.blankEquip();
     const e = this.spawnEnemy('turncoat', c.x, c.y, this.currentRoom ? this.currentRoom.threat + 1 : 2, true);
+    e.turnedFrom = c.kind;   // art only: it is drawn as the companion it was
     e.def = { ...e.def, name: `${c.def.name} (Cursed)`, color: '#b03a2f', dark: c.def.dark };
     e.titleName = e.def.name;
     e.maxHp = Math.round(c.maxHp * 1.5);
@@ -2671,16 +2672,21 @@ class Game {
         ctx.fillRect(x - 11, y - 10, 22, 24);
         ctx.fillStyle = '#4d4560';
         ctx.fillRect(x - 11, y - 10, 22, 4);
+        // Update 5.0: runes orbit the orb; touching it sends up a flare.
+        const an = Art.shrine.watch(prop, t);
         if (!prop.used) {
           const fy = y - 26 + Math.sin(t * 1.8) * 4;
+          Art.shrine.runes(ctx, x, fy, '#bcd2ff', t, 3, 17, 1.4, 0.8);
           ctx.shadowBlur = 26; ctx.shadowColor = '#7ea8ff';
           ctx.fillStyle = '#bcd2ff';
           ctx.beginPath(); ctx.arc(x, fy, 7, 0, Math.PI * 2); ctx.fill();
           ctx.globalAlpha = 0.4;
           ctx.beginPath(); ctx.arc(x, fy, 13 + Math.sin(t * 3) * 2, 0, Math.PI * 2); ctx.fill();
         }
+        Art.shrine.flare(ctx, x, y, '#bcd2ff', (t - an.tUse) / Art.shrine.FLARE);
       } else if (prop.type === 'redshrine') {
         const dead = prop.used;
+        const an = Art.shrine.watch(prop, t);
         ctx.fillStyle = 'rgba(0,0,0,.4)';
         ctx.beginPath(); ctx.ellipse(x, y + 16, 17, 7, 0, 0, Math.PI * 2); ctx.fill();
         // Obelisk
@@ -2700,6 +2706,9 @@ class Game {
           ctx.globalAlpha = pulse * 0.4;
           ctx.beginPath(); ctx.arc(x, y - 6, 14 + Math.sin(t * 3) * 3, 0, Math.PI * 2); ctx.fill();
           ctx.globalAlpha = 1;
+          // Update 5.0: runes circle the obelisk — racing while it is awake.
+          Art.shrine.runes(ctx, x, y - 8, '#ff5a3c', t, 4, 19, prop.active ? 3.2 : 0.9, 0.85);
+          Art.shrine.flare(ctx, x, y, '#ff5a3c', (t - an.tAct) / Art.shrine.FLARE);
           if (prop.active) {
             ctx.strokeStyle = '#ff5a3c';
             ctx.lineWidth = 2;
@@ -2724,6 +2733,8 @@ class Game {
             ctx.fillText('GUARDIANS', x, y - 27);
           }
         }
+        // Broken: the obelisk's heart bursts.
+        Art.shrine.burst(ctx, x, y - 6, '#ff5a3c', (t - an.tUse) / Art.shrine.BURST);
 
       } else if (prop.type === 'cage') {
         const open = prop.used;
@@ -2762,6 +2773,7 @@ class Game {
         const gl = Shrines.glyph(prop);
         const dead = prop.used;
         const corrupt = prop.type === 'corruptshrine' || prop.type === 'purpleshrine';
+        const an = Art.shrine.watch(prop, t);
         ctx.fillStyle = 'rgba(0,0,0,.36)';
         ctx.beginPath(); ctx.ellipse(x, y + 14, 15, 6, 0, 0, Math.PI * 2); ctx.fill();
 
@@ -2785,12 +2797,18 @@ class Game {
           ctx.fillText(gl.icon, x, fy + 6);
           ctx.globalAlpha = 0.28 + Math.sin(t2 * 1.4) * 0.1;
           ctx.beginPath(); ctx.arc(x, fy, 15, 0, Math.PI * 2); ctx.fill();
+          // Update 5.0: runes orbit the glyph, racing once a corrupted one wakes.
+          Art.shrine.runes(ctx, x, fy, gl.color, t, 3, 18, corrupt && prop.active ? 4 : 1.2, 0.75);
+          Art.shrine.flare(ctx, x, y, gl.color, (t - an.tAct) / Art.shrine.FLARE);
           if (corrupt && prop.active) {
             ctx.globalAlpha = 0.5;
             ctx.strokeStyle = gl.color; ctx.lineWidth = 2;
             ctx.beginPath(); ctx.arc(x, y, 42 + Math.sin(this.time * 6) * 5, 0, Math.PI * 2); ctx.stroke();
           }
         }
+        // Used: a blessing flares up; a corrupted or purple one breaks apart.
+        if (corrupt) Art.shrine.burst(ctx, x, y - 10, gl.color, (t - an.tUse) / Art.shrine.BURST);
+        else Art.shrine.flare(ctx, x, y, gl.color, (t - an.tUse) / Art.shrine.FLARE);
 
       } else if (prop.type === 'merchant') {
         // The Hollow Peddler: a hooded figure behind a little stall, lantern lit.
@@ -3038,6 +3056,8 @@ class Game {
   }
 
   drawEnemies(ctx) {
+    // The boss parry recoil plays off the rhythm break's own clock.
+    Art.rhythm = this.rhythm;
     for (const e of this.enemies) {
       if (e.x < this.cam.x - 80 || e.x > this.cam.x + this.vw + 80 ||
           e.y < this.cam.y - 80 || e.y > this.cam.y + this.vh + 80) continue;
@@ -3201,14 +3221,23 @@ class Game {
   /* The read. A ring closes toward the enemy as the wind-up completes — it
      touches the body exactly when the hit lands, so timing is judged by
      distance rather than by counting frames. Blue can be parried, red cannot. */
-  /* The three Update 2.0 bosses get real silhouettes rather than the shared
-     blocky one — a corona, a bloom, and a pair of fists. */
+  /* The two Update 2.0 bosses that are not figures — a corona and a bloom.
+     Judgement (a torso and two fists) is on the rig in js/art.js now, like
+     every other boss. Update 5.0: they breathe, squash into their attacks
+     (Art.pose) and recoil when their HEAVY is parried, like the rest. */
   drawBossForm(ctx, e, x, y, body) {
-    // Bosses drawn by art.js (Colonel Zee) go through the shared dispatcher.
+    // Bosses drawn by art.js go through the shared dispatcher.
     if (Art.enemy[e.type]) { Art.drawEnemy(ctx, e, x, y, this.time, body); return; }
     const r = e.radius;
     const t = this.time;
+    const face = e.face || 0;
+    const pose = Art.pose(e);
+    const breathe = Math.sin(t * 2.2 + (e.bob || 0)) * 0.035;
     ctx.save();
+    ctx.translate(x + Math.cos(face) * pose.push, y + Math.sin(face) * pose.push);
+    const rc = Art.recoil(ctx, e, Math.cos(face) < 0 ? -1 : 1, face, t);
+    ctx.scale(pose.stretch * (1 - breathe * 0.6) * (1 - 0.1 * rc.flinch), pose.squash * (1 + breathe) * (1 + 0.08 * rc.flinch));
+    ctx.translate(-x, -y);
     if (e.def.palette === 'sun') {
       // Corona of rays around a burning core.
       ctx.globalAlpha = 0.8;
@@ -3246,46 +3275,8 @@ class Game {
       ctx.fillStyle = '#c8f0a0';
       ctx.beginPath(); ctx.arc(x - r * 0.1, y - r * 0.1, r * 0.13, 0, Math.PI * 2); ctx.fill();
 
-    } else {
-      // Judgement: a torso and two oversized fists that wind with the attack —
-      // and since Update 4.0, a gavel-hammer in the right one. Judgement 2.0
-      // wears a burning halo and gold.
-      const v2 = e.def.palette === 'verdict';
-      const swing = e.atk || e.state === 'chargeWind' || e.state === 'charging' ? 1 : 0;
-      const reach = r * (0.95 + swing * 0.5);
-      if (v2) {
-        ctx.globalAlpha = 0.6 + Math.sin(t * 5) * 0.2;
-        ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3;
-        ctx.shadowBlur = 18; ctx.shadowColor = '#ffb347';
-        ctx.beginPath(); ctx.ellipse(x, y - r * 1.62, r * 0.55, r * 0.16, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.shadowBlur = 0; ctx.globalAlpha = 1;
-      }
-      ctx.fillStyle = body;
-      ctx.fillRect(x - r * 0.5, y - r * 0.95, r, r * 1.9);
-      ctx.beginPath(); ctx.arc(x, y - r * 1.1, r * 0.42, 0, Math.PI * 2); ctx.fill();
-      if (v2) {
-        ctx.fillStyle = '#c8452f';
-        ctx.fillRect(x - r * 0.3, y - r * 1.16, r * 0.6, r * 0.1);   // a red blindfold
-      }
-      ctx.fillStyle = e.flash > 0 ? '#ffffff' : v2 ? '#ffe6a8' : '#cfc7b8';
-      for (const side of [-1, 1]) {
-        const fx2 = x + side * reach, fy2 = y + Math.sin(t * 4 + side) * 3;
-        ctx.beginPath(); ctx.arc(fx2, fy2, r * 0.52, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(x + side * r * 0.45, y - r * 0.2);
-        ctx.lineTo(fx2, fy2); ctx.stroke();
-      }
-      // The hammer, raised high on the wind-up and brought down on the blow.
-      const lift = e.atk ? (e.atk.phase === 'wind' ? -1.2 : 0.6) : -0.4;
-      ctx.save();
-      ctx.translate(x + reach, y);
-      ctx.rotate(lift);
-      ctx.fillStyle = '#6b5a48';
-      ctx.fillRect(-3, -r * 1.3, 6, r * 1.3);
-      ctx.fillStyle = v2 ? '#ffd479' : '#e8e2d4';
-      ctx.fillRect(-r * 0.42, -r * 1.55, r * 0.84, r * 0.42);
-      ctx.restore();
     }
+    if (rc.flinch > 0) { ctx.translate(x, y); Art.flinchFlash(ctx, r, rc.flinch); }
     ctx.restore();
   }
 

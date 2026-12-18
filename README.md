@@ -50,8 +50,50 @@ its own Forgotten Shrine boons.
 - Facing left mirrors the body as before. Nothing about combat changed: the
   poses read the same swing, charge and parry timings the game uses, so
   hitboxes and windows are exactly as they were. Blitz afterimages and the
-  Frostbite haze still draw over the new body. Companions, enemies, bosses
-  and shrines keep their current art for now.
+  Frostbite haze still draw over the new body.
+- **Everyone else has four limbs too.** Every companion, every humanoid or
+  legged enemy, the minibosses and the humanoid bosses are on the same rig:
+  they walk with planted feet at the pace they actually move, breathe
+  standing still, coil back on the wind-up, step into the blow and settle
+  on recovery. Hands sit on what they hold — the Bone Archer's bow and
+  string, the Sentinel's crossbow, the Lancer's lance, the Ironclad's and
+  Riot Zombie's shield (the hand behind it), rifles, the Machine Gunner's
+  gun, the Grenadier's raised grenade, the Hex Knight's blade, Gail's chain
+  fist, Galor's axes, Thrall's pitchfork, Judgement's hammer. The Revenant's
+  blades are now held in its hands and scissor open with its arms. The
+  Grave Hound and the Zombie K9 trot on four legs. Day-ZEE zombies shamble
+  with arms reaching (further on the wind-up), the Ember Imp's legs dangle
+  and kick as it flies, and the Divine Luminescence reaches out with arms
+  of light.
+- **Companions:** walk, strike and use their skills in pose — the Disgraced
+  One jabs and guards, Switcher's hands meet on the clap, the Ember Knight
+  cuts (and spins the blade on the Flame Wheel), the Glass Saint raises
+  both hands with the halo flaring on the Mirror Ward, Field Medic Ross
+  aims her pistol (kicking on each shot) and kneels to Patch Up, and Sgt.
+  Holloway shoulders his rifle and puts the radio to his ear for the
+  airstrike. John Space keeps his own look: hands in his pockets until a
+  fight, then alternating jabs on the Orbit Combo, the arm thrown full on
+  the Space Punch, fists up on the uppercut, the Gravity Well and the
+  Meteor Drop; his afterimages are his silhouette. A companion who puts on
+  the Cursed Totem now looks like the companion it was, in the totem's red.
+- **Blobs and machines keep their silhouettes** — Cave Slimes, Dusk Bats,
+  Bile Spitters, Rot Mortars, Hollow Wraiths, Tridon's Curse, Spore Puffers, the Chest Mimic, Sun
+  Minions, the Cop Cruiser, the Battle Tank, the Battleship, the Brood
+  Mother, the Sun God and the Forest Guardian — but move more smoothly: they
+  breathe and bounce on each step, ease out of recovery with a wobble, and
+  the Brood Mother scuttles at the pace it moves. Thrall's dragon rises on
+  each wingbeat.
+- **Boss parry:** parry a boss's or miniboss's gold HEAVY and it is thrown
+  back on its heels for the whole rhythm break, flinching with a white burst
+  on every beat you land (and once more when the punish hits), then sags into
+  its stagger. Any staggered enemy rocks back the same way, less far.
+- **Shrines:** runes orbit every shrine — racing while a red, corrupted or
+  purple shrine is awake. Waking one sends up a flare; using a Forgotten,
+  class or yellow shrine flares, and breaking a red, corrupted or purple one
+  bursts it into shards.
+- Attack tells read exactly as before: every weapon still moves by the same
+  wind-up numbers, the warning rings and colours are untouched, and nothing
+  in combat changed.
 
 ### Tanker
 
@@ -534,7 +576,23 @@ Every creature has its own silhouette and its own attack animation, all in
   leg, front leg, back arm, the creature's own torso function, front arm.
   It reuses scratch objects (`Art.rig.create()` / `Art.rig.state()`) and
   allocates nothing per frame — one stroked path per limb — so it can draw
-  a crowd. `spec.quad` turns the arms into forelegs for beasts.
+  a crowd. `spec.quad` turns the arms into forelegs for beasts
+  (`shoulderOX`/`hipOX` move the fore and hind pairs apart).
+- **`Art.fig`** (Update 5.0) puts the rest of the cast on the rig. A figure
+  in `Art.figs` is a set of measurements in units of the creature's radius;
+  a draw function calls `Art.fig.begin` (walk, breath and the attack body
+  from `e.atk`), `Art.fig.body`, places the hands with `Art.fig.hold` or
+  `Art.fig.strike`, then `Art.fig.draw` with its own torso function from
+  `Art.torso`, and draws its weapon from the same numbers it gave the hands.
+  Day-ZEE zombies share one body dressed by `Art.looks`; companions (and the
+  Cursed-Totem turncoat) are `Art.ally` looks. Specs are cached per figure
+  and radius, and the walk phase `Art.gait` integrates per creature, so a
+  crowd still allocates nothing per frame.
+- **`Art.recoilAmount`/`Art.recoil`** rock a staggered creature back about
+  its feet, and play the boss recoil and per-beat flinch from the rhythm
+  break's own clock (the world is frozen while it is up).
+- **`Art.shrine`** animates shrines from the prop state: orbiting runes,
+  the flare on waking or use, the burst on breaking.
 
 Creatures are flipped rather than rotated when facing left, because a full
 rotation reads badly from overhead. The player has a per-class build — the

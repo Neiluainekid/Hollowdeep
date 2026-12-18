@@ -22,9 +22,15 @@
 const Art = {
   /* ---------------- shared motion ---------------- */
 
+  /* Update 5.0: pose() and gait() fill one scratch object each rather than
+     allocating per creature per frame (read them before the next call). */
+  _pose: { push: 0, squash: 1, stretch: 1, tell: 0 },
+  _gait: { moving: false, cycle: 0, lean: 0, phase: 0, walk: 0, dir: 1 },
+
   pose(e) {
-    const p = { push: 0, squash: 1, stretch: 1, tell: 0 };
-    if (!e.atk) return p;
+    const p = Art._pose;
+    p.push = 0; p.squash = 1; p.stretch = 1; p.tell = 0;
+    if (!e.atk || !e.atk.def) return p;
     const a = e.atk, d = a.def;
     if (a.t < d.wind) {
       // Coil: drift backwards and compress as the blow is loaded.
@@ -41,27 +47,60 @@ const Art = {
       p.stretch = 1 + 0.24 * (1 - k);
       p.tell = 1;
     } else {
-      // Recover: settle back to neutral.
-      const k = (a.t - d.wind - d.active) / d.recover;
+      // Recover: settle back to neutral, easing out (Update 5.0) — and soft
+      // bodies wobble once as they settle.
+      const k = U.clamp((a.t - d.wind - d.active) / d.recover, 0, 1);
+      const q = (1 - k) * (1 - k);
       p.push = 6 * (1 - k);
-      p.squash = 1 - 0.06 * (1 - k);
+      p.squash = 1 - 0.06 * q + (Art.SOFT[e.type] || 0) * 0.07 * Math.sin(k * Math.PI * 2) * (1 - k);
       p.stretch = 1;
     }
     return p;
   },
 
+  /* The walk phase is integrated per creature (Update 5.0), so a change of
+     speed changes the cadence without the legs jumping. Cadence follows the
+     distance actually covered, so planted feet do not skate. Art memory
+     (`e._at`, `e._ap`) lives on the creature; game code never reads it. */
   gait(e, time) {
+    const g = Art._gait;
     const sp = Math.hypot(e.vx || 0, e.vy || 0);
-    const moving = sp > 12;
-    return {
-      moving,
-      // Faster movement, faster stride — and a slight forward lean into it.
-      cycle: moving ? Math.sin(time * (4 + sp * 0.035) + (e.bob || 0)) : Math.sin(time * 1.6 + (e.bob || 0)) * 0.3,
-      lean: moving ? U.clamp(sp / 260, 0, 1) * 0.16 : 0,
-    };
+    const r = e.radius || 13;
+    let dt = e._at === undefined ? 0 : time - e._at;
+    dt = dt < 0 ? 0 : dt > 0.1 ? 0.1 : dt;
+    e._at = time;
+    const walk = Math.sqrt(U.clamp(sp / 90, 0, 1.7));
+    const rate = Math.max(1.6, walk > 0.05 ? (Math.PI * 2 * sp) / (4 * Art.STRIDE * r * walk) : 0);
+    let ph = (e._ap === undefined ? (e.bob || 0) : e._ap) + dt * Math.min(rate, 26);
+    if (ph > 6283) ph -= 6283.185307179586;
+    e._ap = ph;
+    g.moving = sp > 12;
+    g.phase = ph;
+    g.walk = walk;
+    g.dir = 1;
+    // Faster movement, faster stride — and a slight forward lean into it.
+    g.cycle = g.moving ? Math.sin(ph) : Math.sin(ph) * 0.3;
+    g.lean = g.moving ? U.clamp(sp / 260, 0, 1) * 0.16 : 0;
+    return g;
+  },
+
+  // Stride as a fraction of the radius, shared by gait() and the figures.
+  STRIDE: 0.6,
+
+  /* Creatures with no limbs: how much idle breathing and step bounce their
+     squash/stretch gets (1 = a blob; vehicles barely rock on their springs). */
+  SOFT: {
+    slime: 1, spitter: 1, tridon: 1, shroom: 1, mimic: 0.8, sunminion: 0.8,
+    bat: 0.6, wraith: 0.6, mortar: 0.7, broodmother: 0.4, cop: 0.25, tank: 0.2,
   },
 
   /* ---------------- dispatcher ---------------- */
+
+  // The per-frame arguments every draw function gets, reused.
+  _S: { r: 0, time: 0, gait: null, pose: null, flip: 1, body: '', dark: '', accent: '' },
+  // The rhythm break the renderer is showing (game.rhythm), for the boss recoil.
+  rhythm: null,
+  _rc: { k: 0, flinch: 0, t: 0 },
 
   drawEnemy(ctx, e, x, y, time, bodyColor) {
     const fn = Art.enemy[e.type] || Art.enemy._default;
@@ -71,14 +110,90 @@ const Art = {
     // Flip vertically rather than rotating, so creatures never appear upside
     // down when facing left — a full rotate reads badly in a top-down view.
     const flip = Math.cos(face) < 0 ? -1 : 1;
+    gait.dir = (e.vx || 0) * flip < -20 ? -1 : 1;
+
+    let sx = pose.stretch, sy = pose.squash;
+    const soft = Art.SOFT[e.type];
+    if (soft) {
+      // Blobs breathe standing still and bounce on each step when moving.
+      const w = gait.walk > 1 ? 1 : gait.walk;
+      const q = soft * (0.08 * Math.abs(Math.sin(gait.phase)) * w - 0.04 * w
+        + 0.035 * Math.sin(time * 2.6 + (e.bob || 0)) * (1 - w));
+      sy *= 1 + q; sx *= 1 - q * 0.8;
+    }
 
     ctx.save();
     ctx.translate(x + Math.cos(face) * pose.push, y + Math.sin(face) * pose.push);
-    ctx.scale(flip * pose.stretch, pose.squash);
-    fn(ctx, e, {
-      r: e.radius, time, gait, pose, flip,
-      body: bodyColor, dark: e.def.dark, accent: e.def.color,
-    });
+    const rc = Art.recoil(ctx, e, flip, face, time);
+    if (rc.flinch > 0) { sx *= 1 - 0.1 * rc.flinch; sy *= 1 + 0.08 * rc.flinch; }
+    ctx.scale(flip * sx, sy);
+    const S = Art._S;
+    S.r = e.radius; S.time = time; S.gait = gait; S.pose = pose; S.flip = flip;
+    S.body = bodyColor; S.dark = e.def.dark; S.accent = e.def.color;
+    fn(ctx, e, S);
+    ctx.restore();
+    // In world space: some vehicles reset the transform for their turrets.
+    if (rc.flinch > 0) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(flip, 1);
+      Art.flinchFlash(ctx, e.radius, rc.flinch);
+      ctx.restore();
+    }
+  },
+
+  /* Update 5.0: the parried creature recoils. Every staggered creature
+     rocks back on its heels; a boss or miniboss whose gold HEAVY you parried
+     is thrown back for the whole rhythm break and flinches on every beat you
+     land, then sags into its stagger. Applied as a transform about the feet
+     (so it works on every silhouette, rig or not); returns the amounts. */
+  recoilAmount(e, time) {
+    const o = Art._rc;
+    o.k = 0; o.flinch = 0; o.t = time;
+    const rh = Art.rhythm;
+    if (rh && rh.boss === e) {
+      if (!rh.done) {
+        // The world is frozen: the beat clock is the only clock running.
+        const el = (rh.current - Seq.FIRST) * rh.window + rh.t;
+        o.k = el < 0.16 ? el / 0.16 : 1;
+        o.flinch = el < 0.22 ? 1 - el / 0.22 : 0;
+        const prev = rh.current > Seq.FIRST ? Seq.get(rh.beats, rh.current - 1) : null;
+        if (prev && prev.state === 'hit' && rh.t < 0.24) o.flinch = Math.max(o.flinch, 1 - rh.t / 0.24);
+        o.t = el;
+      } else {
+        // The punish lands, then it sags toward the stagger that follows.
+        const out = 1.1 - rh.outT;
+        o.k = 1 - 0.4 * U.clamp((out - 0.5) / 0.6, 0, 1);
+        if (rh.hits > 0 && out < 0.35) o.flinch = 1 - out / 0.35;
+        o.t = 3 + out;
+      }
+    } else if (e.stagger > 0) {
+      o.k = 0.6 * U.clamp(e.stagger / 0.4, 0, 1);
+    }
+    return o;
+  },
+
+  recoil(ctx, e, flip, face, time) {
+    const o = Art.recoilAmount(e, time);
+    if (o.k <= 0 && o.flinch <= 0) return o;
+    const r = e.radius;
+    const back = r * (0.25 * o.k + 0.15 * o.flinch);
+    ctx.translate(-Math.cos(face) * back, -Math.sin(face) * back * 0.5);
+    // Rock back about the feet, swaying while dazed.
+    const tilt = 0.26 * o.k + 0.16 * o.flinch + Math.sin(o.t * 7) * 0.05 * o.k;
+    ctx.translate(0, r);
+    ctx.rotate(-flip * tilt);
+    ctx.translate(0, -r);
+    return o;
+  },
+
+  // A white impact burst on the chest for each beat that lands.
+  flinchFlash(ctx, r, f) {
+    ctx.save();
+    ctx.globalAlpha = f * 0.9;
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowBlur = 14; ctx.shadowColor = '#8fd4ff';
+    Art.star(ctx, r * 0.25, -r * 0.35, r * (0.35 + 0.5 * (1 - f)));
     ctx.restore();
   },
 
@@ -110,18 +225,50 @@ const Art = {
 
   /* Update 4.0: one shambling body for the whole of Day-ZEE — hunched,
      arms reaching, a gait that drags — dressed differently per type. */
+  /* Update 5.0: on the rig. `o` is one of the static Art.looks entries
+     (null skin/shirt mean the creature's own colour). The legs drag, the
+     arms reach — further on the wind-up — unless `o.hands` puts them on a
+     weapon; the per-type function draws the weapon afterwards from the
+     same numbers, so hands and weapon agree. */
   zombie(ctx, e, s, o) {
-    const r = s.r * (o.lanky ? 0.95 : 1);
+    const r = s.r, F = Art.fig;
+    const skin = o.skin || s.body;
+    F.look = o;
+    F.begin(ctx, e, s, o.lanky ? Art.figs.zombieLanky : Art.figs.zombie, skin, skin, '#3a3a34');
+    F.st.lean += o.lean || 0.18;
+    F.body();
     const drag = s.gait.cycle;
-    const lean = o.lean || 0.18;
-    // Legs: one stiff, one dragging.
-    Art.limb(ctx, -r * 0.2, r * 0.45, -r * 0.35 + drag * r * 0.25, r * 1.15, r * 0.24, '#3a3a34');
-    Art.limb(ctx, r * 0.2, r * 0.45, r * 0.3 - drag * r * 0.15, r * 1.1, r * 0.24, '#3a3a34');
-    ctx.save();
-    ctx.rotate(lean);
+    const lift = -s.pose.tell * r * 0.15;
+    const h = o.hands;
+    if (h === 'rifle') {
+      F.hold(1, r * 0.05, -r * 0.2 + lift);
+      F.hold(0, r * 0.6 * o.len, -r * 0.27 + lift);
+    } else if (h === 'gun') {
+      F.hold(1, r * 0.35, r * 0.1);
+      F.hold(0, r * 0.95, -r * 0.1);
+    } else if (h === 'shield') {
+      F.hold(1, (e.stagger > 0 ? r * 0.4 : r * 0.9) - r * 0.05, -r * 0.05);
+      F.hold(0, r * 0.95 + s.pose.tell * r * 0.4, r * 0.1 - drag * 2);
+    } else if (h === 'grenade' && s.pose.tell > 0) {
+      F.hold(1, -r * 0.2, -r * (1.2 + s.pose.tell * 0.4));
+      F.hold(0, r * 0.8, r * 0.05);
+    } else {
+      // Arms reaching forward — further on the wind-up.
+      const reach = r * (0.95 + s.pose.tell * 0.45);
+      F.hold(1, reach, -r * 0.2 + drag * 2);
+      F.hold(0, reach * 0.9, r * 0.1 - drag * 2);
+    }
+    F.draw(ctx, e, s, Art.zombieTorso);
+  },
+
+  // The zombie's torso and head, in the rig's leaning frame.
+  zombieTorso(ctx, e, s) {
+    const o = Art.fig.look;
+    const r = s.r * (o.lanky ? 0.95 : 1);
     const belly = o.belly || 1;
+    const skin = o.skin || s.body;
     // Torso.
-    ctx.fillStyle = o.shirt;
+    ctx.fillStyle = o.shirt || s.body;
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 0.55 * belly, r * 0.72, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -133,13 +280,9 @@ const Art = {
     // Torn spots.
     ctx.fillStyle = 'rgba(120,20,20,.55)';
     ctx.fillRect(-r * 0.2, r * 0.1, r * 0.22, r * 0.14);
-    // Arms reaching forward — further on the wind-up.
-    const reach = r * (0.95 + s.pose.tell * 0.45);
-    Art.limb(ctx, r * 0.1, -r * 0.35, reach, -r * 0.2 + drag * 2, r * 0.2, o.skin);
-    Art.limb(ctx, -r * 0.1, -r * 0.1, reach * 0.9, r * 0.1 - drag * 2, r * 0.2, o.skin);
     // Head, lolling.
     const hx = r * 0.25, hy = -r * 0.95 + Math.sin(s.time * 2 + (e.bob || 0)) * 1.2;
-    Art.blob(ctx, hx, hy, r * 0.38, r * 0.4, o.skin);
+    Art.blob(ctx, hx, hy, r * 0.38, r * 0.4, skin);
     if (o.hood) {
       ctx.fillStyle = o.hood;
       ctx.beginPath(); ctx.arc(hx, hy - r * 0.04, r * 0.44, Math.PI * 0.9, Math.PI * 2.1); ctx.fill();
@@ -157,7 +300,7 @@ const Art = {
     ctx.fillStyle = e.aggro ? '#e8ff8a' : '#6a7a4a';
     ctx.fillRect(hx + r * 0.06, hy - r * 0.08, 2.6, 2.4);
     ctx.fillRect(hx + r * 0.24, hy - r * 0.08, 2.6, 2.4);
-    ctx.restore();
+    if (o.extra) o.extra(ctx, e, s, r);
   },
 
   rifle(ctx, s, len) {
@@ -172,15 +315,14 @@ const Art = {
   /* ---------------- the cast ---------------- */
 
   enemy: {
+    // Anything without its own art (the Hollow Warden among them): a plain
+    // figure on the rig that punches with the near fist.
     _default(ctx, e, s) {
-      const w = s.r * 1.5, h = s.r * 1.9;
-      ctx.fillStyle = s.body;
-      ctx.fillRect(-w / 2, -h / 2, w, h);
-      ctx.fillStyle = s.dark;
-      ctx.fillRect(-w / 2, -h / 2, w, h * 0.28);
-      ctx.fillStyle = s.body;
-      ctx.beginPath(); ctx.arc(0, -h / 2 - s.r * 0.35, s.r * 0.55, 0, Math.PI * 2); ctx.fill();
-      Art.eyes(ctx, 0, -s.r * 0.35, 4, 3.2, e.aggro ? '#ff6b52' : '#1a1a20');
+      const F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.plain, s.dark, s.body, s.dark);
+      F.body();
+      F.strike(1, 0);
+      F.draw(ctx, e, s, Art.torso.plain);
     },
 
     slime(ctx, e, s) {
@@ -216,30 +358,27 @@ const Art = {
     },
 
     skeleton(ctx, e, s) {
-      // Skull, ribs, and a bow drawn back with the wind-up.
-      const draw = s.pose.tell;
-      Art.limb(ctx, -s.r * 0.2, s.r * 0.9, -s.r * 0.2, -s.r * 0.2, s.r * 0.42, s.body);
-      ctx.strokeStyle = s.dark;
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(-s.r * 0.6, -s.r * 0.1 + i * s.r * 0.3);
-        ctx.lineTo(s.r * 0.25, -s.r * 0.1 + i * s.r * 0.3);
-        ctx.stroke();
-      }
-      Art.blob(ctx, 0, -s.r * 0.85, s.r * 0.52, s.r * 0.5, s.body);
-      Art.eyes(ctx, 0, -s.r * 0.95, 3.6, 3, '#2a2418');
+      // Skull, ribs, and a bow drawn back with the wind-up: the front hand
+      // holds the bow, the back hand pulls the string to the cheek.
+      const r = s.r, F = Art.fig, draw = s.pose.tell;
+      const bx = r * 0.45, br = r * 0.85;
+      F.begin(ctx, e, s, Art.figs.skeleton, s.body, s.body, s.body);
+      F.body();
+      F.hold(1, bx + br, 0);
+      F.hold(0, bx - draw * r * 0.5, 0);
+      F.draw(ctx, e, s, Art.torso.skeleton);
       // Bow: string pulls back as the shot is loaded.
       ctx.strokeStyle = '#6b5334';
       ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.arc(s.r * 0.7, 0, s.r * 0.85, -1.15, 1.15); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx, 0, br, -1.15, 1.15); ctx.stroke();
       ctx.strokeStyle = 'rgba(230,220,200,.8)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(s.r * 0.7 + Math.cos(-1.15) * s.r * 0.85, Math.sin(-1.15) * s.r * 0.85);
-      ctx.lineTo(s.r * (0.7 - draw * 0.5), 0);
-      ctx.lineTo(s.r * 0.7 + Math.cos(1.15) * s.r * 0.85, Math.sin(1.15) * s.r * 0.85);
+      ctx.moveTo(bx + Math.cos(-1.15) * br, Math.sin(-1.15) * br);
+      ctx.lineTo(bx - draw * r * 0.5, 0);
+      ctx.lineTo(bx + Math.cos(1.15) * br, Math.sin(1.15) * br);
       ctx.stroke();
+      F.fist(ctx, 1, s.body);
     },
 
     spitter(ctx, e, s) {
@@ -259,32 +398,23 @@ const Art = {
     },
 
     crossbow(ctx, e, s) {
-      // Hooded sentinel with the weapon braced across the body.
-      ctx.fillStyle = s.dark;
-      ctx.beginPath();
-      ctx.moveTo(-s.r * 0.75, s.r * 0.95);
-      ctx.lineTo(-s.r * 0.5, -s.r * 0.7);
-      ctx.lineTo(s.r * 0.5, -s.r * 0.7);
-      ctx.lineTo(s.r * 0.75, s.r * 0.95);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = s.body;
-      ctx.beginPath();
-      ctx.moveTo(-s.r * 0.55, -s.r * 0.55);
-      ctx.quadraticCurveTo(0, -s.r * 1.5, s.r * 0.55, -s.r * 0.55);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#1a1a20';
-      ctx.fillRect(-s.r * 0.28, -s.r * 0.85, s.r * 0.56, s.r * 0.22);
-      ctx.fillStyle = e.aggro ? '#ff6b52' : '#5e5238';
-      ctx.fillRect(-s.r * 0.2, -s.r * 0.8, s.r * 0.14, s.r * 0.12);
-      ctx.fillRect(s.r * 0.06, -s.r * 0.8, s.r * 0.14, s.r * 0.12);
-      // The crossbow itself, levelled during the wind-up.
+      // Hooded sentinel with the weapon braced across the body, both hands
+      // on it; the robe swings over the striding legs.
+      const F = Art.fig;
       const lift = -s.pose.tell * s.r * 0.25;
+      F.begin(ctx, e, s, Art.figs.robed, s.dark, '#c8b89a', '#2a2620');
+      F.body();
+      F.hold(1, s.r * 0.25, s.r * 0.12 + lift);
+      F.hold(0, s.r * 0.85, s.r * 0.1 + lift);
+      F.draw(ctx, e, s, Art.torso.sentinel);
+      // The crossbow itself, levelled during the wind-up.
       ctx.strokeStyle = '#6b5b42';
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(-s.r * 0.1, s.r * 0.1 + lift); ctx.lineTo(s.r * 1.15, s.r * 0.1 + lift); ctx.stroke();
       ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.moveTo(s.r * 0.8, s.r * 0.1 + lift - s.r * 0.5);
       ctx.lineTo(s.r * 0.8, s.r * 0.1 + lift + s.r * 0.5); ctx.stroke();
+      F.fist(ctx, 1, '#c8b89a');
     },
 
     mortar(ctx, e, s) {
@@ -306,72 +436,55 @@ const Art = {
     },
 
     brute(ctx, e, s) {
-      // Boulder shoulders, tiny head, arms that swing with the gait.
-      const sw = s.gait.cycle * s.r * 0.3;
-      Art.limb(ctx, -s.r * 0.45, s.r * 0.2, -s.r * 0.75, s.r * 1.0 + sw, s.r * 0.4, s.dark);
-      Art.limb(ctx, s.r * 0.45, s.r * 0.2, s.r * 0.75, s.r * 1.0 - sw, s.r * 0.4, s.dark);
-      ctx.fillStyle = s.body;
-      ctx.beginPath();
-      ctx.moveTo(-s.r * 0.95, s.r * 0.5);
-      ctx.lineTo(-s.r * 0.8, -s.r * 0.75);
-      ctx.lineTo(s.r * 0.8, -s.r * 0.75);
-      ctx.lineTo(s.r * 0.95, s.r * 0.5);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = s.dark;
-      ctx.fillRect(-s.r * 0.85, -s.r * 0.75, s.r * 1.7, s.r * 0.3);
-      Art.blob(ctx, 0, -s.r * 1.0, s.r * 0.4, s.r * 0.36, s.body);
-      Art.eyes(ctx, 0, -s.r * 1.08, 3.4, 3, e.aggro ? '#ff6b52' : '#2a1d13');
-      // Fists, thrown forward on the active frame.
+      // Boulder shoulders, tiny head, long heavy arms: the near fist is
+      // thrown forward on the active frame, the far one swings with the gait.
+      const F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.brute, s.dark, s.body, s.dark);
+      F.body();
       const reach = s.r * (0.9 + s.pose.tell * 0.55);
-      Art.blob(ctx, reach, s.r * 0.35, s.r * 0.34, s.r * 0.34, s.body);
+      F.hold(1, reach, s.r * 0.35 + s.gait.cycle * s.r * 0.08);
+      F.draw(ctx, e, s, Art.torso.brute);
     },
 
     revenant(ctx, e, s) {
-      // Gaunt, tall, two curved blades that scissor open on the wind-up.
+      // Gaunt, tall, a curved blade in each hand; the arms scissor the blades
+      // open on the wind-up (upper arm raised, lower arm dropped).
+      const r = s.r, F = Art.fig;
       const spread = 0.5 + s.pose.tell * 0.9;
-      ctx.fillStyle = s.body;
-      ctx.beginPath();
-      ctx.moveTo(-s.r * 0.5, s.r * 1.1);
-      ctx.lineTo(-s.r * 0.42, -s.r * 0.9);
-      ctx.lineTo(s.r * 0.42, -s.r * 0.9);
-      ctx.lineTo(s.r * 0.5, s.r * 1.1);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = s.dark;
-      ctx.beginPath();
-      ctx.moveTo(-s.r * 0.42, -s.r * 0.9); ctx.lineTo(0, -s.r * 0.2);
-      ctx.lineTo(s.r * 0.42, -s.r * 0.9); ctx.closePath(); ctx.fill();
-      Art.blob(ctx, 0, -s.r * 1.15, s.r * 0.38, s.r * 0.44, s.body);
-      Art.eyes(ctx, 0, -s.r * 1.25, 3.2, 3, '#ff3b1f');
+      F.begin(ctx, e, s, Art.figs.gaunt, s.dark, s.body, s.dark);
+      F.body();
+      const R = F.R;
+      for (let i = 0; i < 2; i++) {
+        const side = i ? -1 : 1;        // near hand takes the upper blade
+        const a = side * spread * 0.75;
+        F.hold(i, R.sx[i] + Math.cos(a) * R.reach * 0.82, R.sy[i] + r * 0.35 + Math.sin(a) * R.reach * 0.82);
+      }
+      F.draw(ctx, e, s, Art.torso.revenant);
       ctx.strokeStyle = '#d8d2c4';
       ctx.lineWidth = 2.6;
-      for (const side of [-1, 1]) {
+      for (let i = 0; i < 2; i++) {
+        const side = i ? -1 : 1;
+        const a = side * spread, L = R.arm[i];
+        // The arc's middle sits in the hand; it curves forward around it.
+        const cx = L.ex - Math.cos(a) * r * 0.95, cy = L.ey - Math.sin(a) * r * 0.95;
         ctx.beginPath();
-        ctx.arc(s.r * 0.3, side * s.r * 0.3, s.r * 1.05, side * spread - 0.5, side * spread + 0.5);
+        ctx.arc(cx, cy, r * 0.95, a - 0.55, a + 0.55);
         ctx.stroke();
       }
+      F.fist(ctx, 1, s.body);
     },
 
     ironclad(ctx, e, s) {
       // A wall of plate. The shield sits on the facing side, which is exactly
-      // the side that takes 70% less damage — the art states the rule.
-      const sw = s.gait.cycle * s.r * 0.18;
-      Art.limb(ctx, -s.r * 0.3, s.r * 0.4, -s.r * 0.45, s.r * 1.05 + sw, s.r * 0.36, s.dark);
-      Art.limb(ctx, s.r * 0.3, s.r * 0.4, s.r * 0.45, s.r * 1.05 - sw, s.r * 0.36, s.dark);
-      ctx.fillStyle = s.body;
-      ctx.fillRect(-s.r * 0.72, -s.r * 0.85, s.r * 1.44, s.r * 1.6);
-      ctx.fillStyle = s.dark;
-      ctx.fillRect(-s.r * 0.72, -s.r * 0.85, s.r * 1.44, s.r * 0.34);
-      // Helm with a visor slit.
-      Art.blob(ctx, 0, -s.r * 1.08, s.r * 0.44, s.r * 0.42, s.body);
-      ctx.fillStyle = '#14171c';
-      ctx.fillRect(-s.r * 0.34, -s.r * 1.14, s.r * 0.68, s.r * 0.16);
-      if (e.aggro) {
-        ctx.fillStyle = '#ff6b52';
-        ctx.fillRect(-s.r * 0.22, -s.r * 1.12, s.r * 0.14, s.r * 0.1);
-        ctx.fillRect(s.r * 0.08, -s.r * 1.12, s.r * 0.14, s.r * 0.1);
-      }
-      // The shield.
+      // the side that takes 70% less damage — the art states the rule. The
+      // near hand is behind it, the other one hangs.
+      const F = Art.fig;
       const guard = e.stagger > 0 ? s.r * 0.45 : s.r * 0.95;
+      F.begin(ctx, e, s, Art.figs.plate, s.dark, s.body, s.dark);
+      F.body();
+      F.hold(1, guard + s.r * 0.05, s.r * 0.05);
+      F.draw(ctx, e, s, Art.torso.ironclad);
+      // The shield.
       ctx.fillStyle = '#b9c4d2';
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(guard, -s.r * 0.95, s.r * 0.36, s.r * 1.9, 4)
@@ -481,46 +594,25 @@ const Art = {
       for (const wx of [-L * 0.3, L * 0.28]) for (const wy of [-W / 2 - 2, W / 2 - 2]) ctx.fillRect(wx - 4, wy, 8, 4);
     },
 
+    // Four legs on the rig: the hind pair are its legs, the forelegs its
+    // "arms" (spec.quad), a quarter-cycle out of step — a trot.
     hound(ctx, e, s) {
-      const r = s.r;
-      const st = s.gait.cycle * r * 0.4;
-      for (const [lx, ph] of [[-r * 0.6, 1], [-r * 0.2, -1], [r * 0.3, 1], [r * 0.7, -1]]) {
-        Art.limb(ctx, lx, r * 0.2, lx + st * ph, r * 0.95, r * 0.22, s.dark);
-      }
-      Art.blob(ctx, 0, 0, r * 1.05, r * 0.55, s.body);
-      // Ribs showing.
-      ctx.strokeStyle = 'rgba(0,0,0,.3)';
-      ctx.lineWidth = 1.3;
-      for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(i * r * 0.25, -r * 0.4); ctx.lineTo(i * r * 0.25, r * 0.3); ctx.stroke(); }
-      Art.blob(ctx, r * 0.95, -r * 0.3, r * 0.48, r * 0.38, s.body);
-      Art.blob(ctx, r * 1.3, -r * 0.2, r * 0.26, r * 0.18, s.dark);   // snout
-      ctx.fillStyle = s.dark;
-      ctx.beginPath(); ctx.moveTo(r * 0.75, -r * 0.6); ctx.lineTo(r * 0.85, -r * 1.05); ctx.lineTo(r * 1.0, -r * 0.62); ctx.fill();
-      Art.limb(ctx, -r * 1.0, -r * 0.1, -r * 1.5, -r * 0.5 + st * 0.3, r * 0.16, s.dark);   // tail
-      ctx.fillStyle = e.aggro ? '#ff6b52' : '#d8d2c4';
-      ctx.fillRect(r * 1.05, -r * 0.45, 2.6, 2.6);
+      const F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.hound, s.dark, s.dark, s.dark);
+      F.st.hands[0] = F.st.hands[1] = false;
+      // The bite: the body drops and the forelegs brace on the wind-up.
+      F.st.crouch += s.pose.tell * s.r * 0.08;
+      F.body();
+      F.draw(ctx, e, s, e.type === 'k9' ? Art.torso.k9 : Art.torso.hound);
     },
 
+    // Flies: the legs dangle and kick, the claws reach on the attack.
     imp(ctx, e, s) {
-      const r = s.r;
-      const flap = Math.sin(s.time * 18) * 0.5;
-      ctx.fillStyle = s.dark;
-      for (const side of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.2, -r * 0.2);
-        ctx.lineTo(-r * 1.3, side * r * (0.9 + flap));
-        ctx.lineTo(-r * 0.5, side * r * 0.35);
-        ctx.closePath(); ctx.fill();
-      }
-      ctx.shadowBlur = 14; ctx.shadowColor = '#ff7a3c';
-      Art.blob(ctx, 0, 0, r * 0.75, r * 0.85, s.body);
-      ctx.shadowBlur = 0;
-      // Horns and a little flame on top.
-      ctx.fillStyle = s.dark;
-      ctx.beginPath(); ctx.moveTo(-r * 0.4, -r * 0.6); ctx.lineTo(-r * 0.55, -r * 1.15); ctx.lineTo(-r * 0.15, -r * 0.75); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(r * 0.4, -r * 0.6); ctx.lineTo(r * 0.55, -r * 1.15); ctx.lineTo(r * 0.15, -r * 0.75); ctx.fill();
-      Art.blob(ctx, 0, -r * 1.05, r * 0.2, r * 0.3 + Math.sin(s.time * 20) * 1.5, '#ffd479');
-      Art.eyes(ctx, r * 0.15, -r * 0.2, 3.2, 3, '#fff1c9');
+      const F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.imp, s.dark, s.dark, s.dark);
+      F.body();
+      F.strike(1, s.r * 0.1);
+      F.draw(ctx, e, s, Art.torso.imp);
     },
 
     shroom(ctx, e, s) {
@@ -571,59 +663,48 @@ const Art = {
     },
 
     lancer(ctx, e, s) {
-      const r = s.r;
-      ctx.globalAlpha = 0.85;
-      // Long lance held out front, drawn back on the wind-up.
+      // Both hands on a long lance, drawn back on the wind-up; the ghostly
+      // robe swings over legs you only glimpse under the hem.
+      const r = s.r, F = Art.fig;
       const back = s.pose.tell * r * 0.8;
+      ctx.globalAlpha = 0.85;
+      F.begin(ctx, e, s, Art.figs.robed, s.dark, '#cfe0d8', s.dark);
+      F.body();
+      F.hold(1, r * 0.15 - back, r * 0.1);
+      F.hold(0, r * 0.8 - back, r * 0.1);
+      F.draw(ctx, e, s, Art.torso.lancer);
       Art.limb(ctx, -r * 0.8 - back, r * 0.1, r * 2.4 - back, r * 0.1, 3, '#cfe0d8');
       ctx.fillStyle = '#e8fff8';
       ctx.beginPath();
       ctx.moveTo(r * 2.4 - back, r * 0.1 - 4); ctx.lineTo(r * 3.0 - back, r * 0.1); ctx.lineTo(r * 2.4 - back, r * 0.1 + 4);
       ctx.fill();
-      // Ghostly robe with a ragged hem.
-      ctx.fillStyle = s.body;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.6, -r * 0.7);
-      ctx.lineTo(r * 0.6, -r * 0.7);
-      for (let i = 0; i <= 4; i++) {
-        const hx = r * 0.7 - i * r * 0.35;
-        ctx.lineTo(hx, r * (1.0 + ((i % 2) ? 0.25 : 0) + Math.sin(s.time * 6 + i) * 0.08));
-      }
-      ctx.closePath(); ctx.fill();
-      Art.blob(ctx, 0, -r * 0.95, r * 0.45, r * 0.45, s.dark);
-      ctx.fillStyle = '#e8fff8';
-      ctx.fillRect(-r * 0.3, -r * 1.0, r * 0.6, 2.4);                             // visor slit
+      F.fist(ctx, 1, '#cfe0d8');
       ctx.globalAlpha = 1;
     },
 
+    // Update 5.0: the Cursed-Totem companion is drawn as the companion it
+    // was (Art.ally), in the totem's red; the plain figure if that is unknown.
+    turncoat(ctx, e, s) {
+      if (e.turnedFrom && Art.ally.looks[e.turnedFrom]) Art.ally.figure(ctx, e, s, Art.ally.looks[e.turnedFrom], true);
+      else Art.enemy._default(ctx, e, s);
+    },
     companion(ctx, e, s) { Art.enemy._default(ctx, e, s); },
+    // A companion at your side (npcs.js hands over a persistent proxy).
+    ally(ctx, e, s) { Art.ally.figure(ctx, e, s, Art.ally.looks[e.kind] || Art.ally.looks.disgraced, false); },
 
     /* ---------------- Update 4.0: Day-ZEE ---------------- */
 
-    shambler(ctx, e, s) { Art.zombie(ctx, e, s, { shirt: '#4a5a6a', skin: s.body }); },
-    sprinter(ctx, e, s) { Art.zombie(ctx, e, s, { shirt: '#6a3a2a', skin: s.body, lean: 0.35, lanky: true }); },
-    spewer(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: '#5a5a3a', skin: s.body, belly: 1.35 });
-      // Bile at the mouth, worse as it loads.
-      const k = s.pose.tell;
-      if (k > 0) Art.blob(ctx, s.r * 0.85, -s.r * 0.75, s.r * (0.12 + k * 0.2), s.r * (0.1 + k * 0.14), '#c4e86b');
-    },
-    hazmat(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: s.body, skin: '#d8c860', belly: 1.15, hood: '#e0c84a' });
-      // Gas mask and a cracked visor that glows as it is about to rupture.
-      ctx.fillStyle = '#2a2a24';
-      ctx.fillRect(s.r * 0.2, -s.r * 1.0, s.r * 0.45, s.r * 0.35);
-      ctx.fillStyle = s.pose.tell > 0 ? `rgba(196,232,107,${0.4 + s.pose.tell * 0.6})` : '#8a9a6a';
-      ctx.fillRect(s.r * 0.05, -s.r * 1.28, s.r * 0.5, s.r * 0.22);
-      ctx.fillStyle = '#1a1a1a';
-      ctx.fillRect(-s.r * 0.15, -s.r * 0.95, s.r * 0.22, s.r * 0.22);   // filter canister
-    },
+    shambler(ctx, e, s) { Art.zombie(ctx, e, s, Art.looks.shambler); },
+    sprinter(ctx, e, s) { Art.zombie(ctx, e, s, Art.looks.sprinter); },
+    spewer(ctx, e, s) { Art.zombie(ctx, e, s, Art.looks.spewer); },
+    hazmat(ctx, e, s) { Art.zombie(ctx, e, s, Art.looks.hazmat); },
     grunt(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: s.body, skin: '#9aa87a', helmet: '#4a5a2a', vest: '#3a4426' });
+      Art.zombie(ctx, e, s, Art.looks.grunt);
       Art.rifle(ctx, s, 1.0);
+      Art.fig.fist(ctx, 1, Art.looks.grunt.skin);
     },
     gunner(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: s.body, skin: '#8a9a6a', helmet: '#3a4426', vest: '#2a3018', belly: 1.25 });
+      Art.zombie(ctx, e, s, Art.looks.gunner);
       // A belt-fed gun, braced at the hip, barrel spinning while it fires.
       const firing = e.atk && e.atk.phase === 'active';
       ctx.fillStyle = '#1e1e22';
@@ -633,17 +714,22 @@ const Art = {
       ctx.fillStyle = '#c8a040';
       ctx.fillRect(-s.r * 0.2, s.r * 0.25, s.r * 0.5, s.r * 0.12);   // ammo belt
       if (firing && Math.sin(s.time * 50) > 0) Art.blob(ctx, s.r * 2.35, 0, s.r * 0.3, s.r * 0.22, '#ffd27a');
+      Art.fig.fist(ctx, 1, Art.looks.gunner.skin);
     },
     grenadier(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: s.body, skin: '#9aa87a', helmet: '#5a4a2a', vest: '#4a3a1e' });
+      Art.zombie(ctx, e, s, Art.looks.grenadier);
       // Grenades on the bandolier, one raised in hand on the wind-up.
       ctx.fillStyle = '#3f4a2c';
       for (let i = 0; i < 3; i++) Art.blob(ctx, -s.r * 0.35 + i * s.r * 0.28, -s.r * 0.15 + i * s.r * 0.15, s.r * 0.13, s.r * 0.13, '#3f4a2c');
-      if (s.pose.tell > 0) Art.blob(ctx, -s.r * 0.2, -s.r * (1.2 + s.pose.tell * 0.4), s.r * 0.2, s.r * 0.2, '#3f4a2c');
+      if (s.pose.tell > 0) {
+        const h = Art.fig.R.arm[1];
+        Art.blob(ctx, h.ex, h.ey - s.r * 0.1, s.r * 0.2, s.r * 0.2, '#3f4a2c');
+      }
     },
     riot(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: s.body, skin: '#8a9a7a', helmet: '#1c222c', visor: true });
-      // A riot shield on the facing side — the side that blocks.
+      Art.zombie(ctx, e, s, Art.looks.riot);
+      // A riot shield on the facing side — the side that blocks. The near
+      // hand is behind it.
       const guard = e.stagger > 0 ? s.r * 0.4 : s.r * 0.9;
       ctx.fillStyle = 'rgba(160,190,220,.55)';
       ctx.fillRect(guard, -s.r * 1.1, s.r * 0.32, s.r * 2.1);
@@ -654,22 +740,16 @@ const Art = {
       ctx.save(); ctx.translate(guard + s.r * 0.22, 0); ctx.rotate(Math.PI / 2); ctx.scale(s.flip, 1);
       ctx.textAlign = 'center'; ctx.fillText('POLICE', 0, 0); ctx.restore();
     },
-    k9(ctx, e, s) {
-      Art.enemy.hound(ctx, e, s);
-      // A torn vest and the patch still hanging on.
-      ctx.fillStyle = '#2a2a2a';
-      ctx.fillRect(-s.r * 0.6, -s.r * 0.5, s.r * 1.1, s.r * 0.5);
-      ctx.fillStyle = '#c8b060';
-      ctx.fillRect(-s.r * 0.25, -s.r * 0.42, s.r * 0.35, s.r * 0.2);
-    },
+    k9(ctx, e, s) { Art.enemy.hound(ctx, e, s); },
     sniper(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: '#4a5a3a', skin: '#8a9a7a', hood: '#3c4a2c', ghillie: true });
+      Art.zombie(ctx, e, s, Art.looks.sniper);
       Art.rifle(ctx, s, 1.6);
+      Art.fig.fist(ctx, 1, Art.looks.sniper.skin);
       // The scope glints.
       if (s.pose.tell > 0) {
         ctx.fillStyle = '#ff3b1f';
         ctx.shadowBlur = 10; ctx.shadowColor = '#ff3b1f';
-        Art.blob(ctx, s.r * 1.05, -s.r * 0.35, 2.4, 2.4, '#ff3b1f');
+        Art.blob(ctx, s.r * 1.05, -s.r * 0.35 - s.pose.tell * s.r * 0.15, 2.4, 2.4, '#ff3b1f');
         ctx.shadowBlur = 0;
       }
     },
@@ -694,27 +774,16 @@ const Art = {
       Art.blob(ctx, r * 0.22, 0, r * 0.14, r * 0.18, '#6b3a08');
     },
 
-    // Colonel Zee: an officer still in uniform, still in command.
+    // Colonel Zee: an officer still in uniform, still in command (the cap
+    // and medals are in Art.looks.colonel.extra).
     colonel(ctx, e, s) {
-      Art.zombie(ctx, e, s, { shirt: '#4a5a32', skin: '#9aa87a', vest: '#3a4426', belly: 1.1 });
       const r = s.r;
-      // Officer's cap and a chest of medals.
-      ctx.save();
-      ctx.rotate(0.18);
-      ctx.fillStyle = '#2a3218';
-      ctx.fillRect(r * 0.0, -r * 1.42, r * 0.62, r * 0.16);
-      ctx.fillRect(r * 0.05, -r * 1.56, r * 0.5, r * 0.16);
-      ctx.fillStyle = '#ffd479';
-      ctx.fillRect(r * 0.24, -r * 1.52, r * 0.1, r * 0.08);
-      for (let i = 0; i < 4; i++) {
-        ctx.fillStyle = ['#ffd479', '#c8452f', '#7ea8ff', '#ffd479'][i];
-        ctx.fillRect(-r * 0.3 + i * r * 0.14, -r * 0.4, r * 0.1, r * 0.14);
-      }
-      ctx.restore();
+      Art.zombie(ctx, e, s, Art.looks.colonel);
       Art.rifle(ctx, s, 1.3);
       // The bayonet glints as he winds up.
       ctx.fillStyle = s.pose.tell > 0 ? '#ffffff' : '#c9ccd2';
       ctx.fillRect(r * 1.45, -r * 0.33 - s.pose.tell * r * 0.15, r * 0.5, r * 0.08);
+      Art.fig.fist(ctx, 1, Art.looks.colonel.skin);
     },
 
     /* ---------------- minibosses ---------------- */
@@ -811,38 +880,26 @@ const Art = {
     },
 
     colossus(ctx, e, s) {
-      const r = s.r;
-      const sw = s.gait.cycle * r * 0.2;
-      Art.limb(ctx, -r * 0.4, r * 0.5, -r * 0.5, r * 1.15 + sw, r * 0.38, s.dark);
-      Art.limb(ctx, r * 0.4, r * 0.5, r * 0.5, r * 1.15 - sw, r * 0.38, s.dark);
-      // A stacked body of stone with violet cracks.
-      ctx.fillStyle = s.body;
-      ctx.beginPath();
-      ctx.moveTo(-r * 1.0, r * 0.6); ctx.lineTo(-r * 0.85, -r * 0.8);
-      ctx.lineTo(r * 0.85, -r * 0.8); ctx.lineTo(r * 1.0, r * 0.6);
-      ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#d0a6ff'; ctx.lineWidth = 2;
-      ctx.globalAlpha = 0.6 + Math.sin(s.time * 4) * 0.3;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.4, -r * 0.6); ctx.lineTo(-r * 0.1, -r * 0.1); ctx.lineTo(-r * 0.3, r * 0.4);
-      ctx.moveTo(r * 0.3, -r * 0.7); ctx.lineTo(r * 0.5, -r * 0.2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      Art.blob(ctx, 0, -r * 1.05, r * 0.42, r * 0.36, s.body);
-      Art.eyes(ctx, 0, -r * 1.12, 4, 3.5, '#d0a6ff');
-      // Fists like boulders, thrown forward on the strike.
+      // Stone on the rig: boulder fists on heavy arms, the near one thrown
+      // forward on the strike, the far one held back.
+      const r = s.r, F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.colossus, s.dark, s.dark, s.dark);
+      F.body();
       const reach = r * (0.95 + s.pose.tell * 0.5);
-      Art.blob(ctx, reach, r * 0.25, r * 0.42, r * 0.4, s.dark);
-      Art.blob(ctx, -r * 0.9, r * 0.25, r * 0.36, r * 0.34, s.dark);
+      F.hold(1, reach, r * 0.25);
+      F.hold(0, -r * 0.75, r * 0.25 + s.gait.cycle * r * 0.1);
+      F.draw(ctx, e, s, Art.torso.colossus);
     },
 
     broodmother(ctx, e, s) {
       const r = s.r;
-      // Eight legs, scuttling.
+      // Eight legs, scuttling — at the pace it actually moves (Update 5.0),
+      // barely twitching when it stands.
+      const ph0 = s.gait.phase * 2.2, amp = 0.08 + 0.17 * Math.min(1, s.gait.walk);
       ctx.strokeStyle = s.dark; ctx.lineWidth = r * 0.14; ctx.lineCap = 'round';
       for (let i = 0; i < 4; i++) {
-        for (const side of [-1, 1]) {
-          const ph = Math.sin(s.time * 12 + i * 1.3 + (side > 0 ? 0 : 1.5)) * 0.25;
+        for (let side = -1; side <= 1; side += 2) {
+          const ph = Math.sin(ph0 + i * 1.3 + (side > 0 ? 0 : 1.5)) * amp;
           const bx = r * (0.45 - i * 0.3);
           ctx.beginPath();
           ctx.moveTo(bx, side * r * 0.3);
@@ -864,86 +921,77 @@ const Art = {
     },
 
     hexknight(ctx, e, s) {
-      const r = s.r;
-      const sw = s.gait.cycle * r * 0.25;
-      Art.limb(ctx, -r * 0.25, r * 0.5, -r * 0.3, r * 1.15 + sw, r * 0.28, s.dark);
-      Art.limb(ctx, r * 0.25, r * 0.5, r * 0.3, r * 1.15 - sw, r * 0.28, s.dark);
-      ctx.fillStyle = '#3a2a4c';
-      ctx.fillRect(-r * 0.6, -r * 0.8, r * 1.2, r * 1.4);
-      ctx.fillStyle = s.body;
-      ctx.fillRect(-r * 0.6, -r * 0.8, r * 1.2, r * 0.3);
-      // A ragged cloak behind.
-      ctx.fillStyle = '#24183a';
-      ctx.beginPath(); ctx.moveTo(-r * 0.55, -r * 0.7); ctx.lineTo(-r * 1.1, r * 1.1 + Math.sin(s.time * 4) * 3); ctx.lineTo(-r * 0.3, r * 0.6); ctx.fill();
-      Art.blob(ctx, 0, -r * 1.1, r * 0.4, r * 0.42, '#3a2a4c');
-      ctx.fillStyle = '#e0b3ff';
-      ctx.shadowBlur = 10; ctx.shadowColor = '#c06aff';
-      ctx.fillRect(-r * 0.25, -r * 1.15, r * 0.5, r * 0.1);
-      ctx.shadowBlur = 0;
+      // The hexed blade in the near hand, raised behind on the wind-up and
+      // cut through on the strike; the off hand out for balance.
+      const r = s.r, F = Art.fig;
+      const ang = -0.9 + s.pose.tell * 1.6;
+      F.begin(ctx, e, s, Art.figs.knight, '#3a2a4c', '#3a2a4c', s.dark);
+      F.body();
+      F.hold(1, Math.cos(ang) * r * 0.55, Math.sin(ang) * r * 0.55);
+      F.hold(0, -r * 0.55, r * 0.1 - s.pose.tell * r * 0.25);
+      F.draw(ctx, e, s, Art.torso.hexknight);
       // The blade, hexed: it trails violet.
-      const swing = s.pose.tell;
       ctx.save();
-      ctx.rotate(-0.9 + swing * 1.6);
+      ctx.rotate(ang);
       ctx.fillStyle = '#d9c8ff';
       ctx.shadowBlur = 16; ctx.shadowColor = '#c06aff';
-      ctx.fillRect(r * 0.3, -2.5, r * 1.6, 5);
+      ctx.fillRect(r * 0.55, -2.5, r * 1.6, 5);
       ctx.restore();
+      F.fist(ctx, 1, '#3a2a4c');
     },
 
     abomination(ctx, e, s) {
-      const r = s.r;
-      const sw = s.gait.cycle * r * 0.2;
-      Art.limb(ctx, -r * 0.4, r * 0.5, -r * 0.55, r * 1.15 + sw, r * 0.42, s.dark);
-      Art.limb(ctx, r * 0.4, r * 0.5, r * 0.55, r * 1.15 - sw, r * 0.42, s.dark);
-      // A swollen mass of stitched flesh, one arm far bigger than the other.
-      Art.blob(ctx, 0, -r * 0.1, r * 1.05, r * 0.95, s.body);
-      ctx.strokeStyle = '#3a2a2a'; ctx.lineWidth = 1.6;
-      for (let i = 0; i < 4; i++) {
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.5 + i * r * 0.3, -r * 0.7);
-        ctx.lineTo(-r * 0.4 + i * r * 0.3, r * 0.4);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#c4e86b';
-      for (const [px, py] of [[-0.4, 0.1], [0.3, -0.3], [0.1, 0.45]]) {
-        ctx.globalAlpha = 0.6 + Math.sin(s.time * 3 + px * 9) * 0.3;
-        Art.blob(ctx, px * r, py * r, r * 0.16, r * 0.14, '#c4e86b');
-      }
-      ctx.globalAlpha = 1;
-      Art.blob(ctx, r * 0.25, -r * 1.05, r * 0.32, r * 0.3, '#9aa87a');
-      Art.eyes(ctx, r * 0.3, -r * 1.12, 3.2, 3, '#ff3b1f');
+      // One arm far bigger than the other: the huge one swings out on the
+      // strike, the stunted one hangs.
+      const r = s.r, F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.abomination, s.dark, s.dark, s.dark);
+      F.body();
       const reach = r * (1.0 + s.pose.tell * 0.5);
-      Art.blob(ctx, reach, r * 0.2, r * 0.55, r * 0.5, s.dark);       // the huge arm
-      Art.blob(ctx, -r * 0.95, r * 0.2, r * 0.26, r * 0.26, s.dark);
+      F.hold(1, reach, r * 0.2);
+      F.hold(0, -r * 0.8, r * 0.2 + s.gait.cycle * r * 0.1);
+      F.draw(ctx, e, s, Art.torso.abomination);
+      F.fist(ctx, 1, s.dark, r * 0.5);
     },
 
     johnspace(ctx, e, s) {
       // Ordinary bloke, hands in pockets, right up until he isn't.
-      const sw = s.gait.cycle * s.r * 0.22;
-      Art.limb(ctx, -s.r * 0.28, s.r * 0.5, -s.r * 0.34, s.r * 1.15 + sw, s.r * 0.3, s.dark);
-      Art.limb(ctx, s.r * 0.28, s.r * 0.5, s.r * 0.34, s.r * 1.15 - sw, s.r * 0.3, s.dark);
-      ctx.fillStyle = e.enraged ? '#c8452f' : s.body;
-      ctx.fillRect(-s.r * 0.55, -s.r * 0.75, s.r * 1.1, s.r * 1.4);
-      Art.blob(ctx, 0, -s.r * 1.0, s.r * 0.42, s.r * 0.44, '#e8dcc4');
-      Art.eyes(ctx, 0, -s.r * 1.08, 3.4, 3, e.enraged ? '#ff3b1f' : '#2b3c66');
-      if (e.companion) {
-        // On your side: hands out of the pockets only when there is a fight.
-        if (e.fighting) {
-          Art.blob(ctx, s.r * 1.1, s.r * 0.05, s.r * 0.3, s.r * 0.3, '#e8dcc4');
-          Art.blob(ctx, s.r * 0.6, -s.r * 0.45, s.r * 0.28, s.r * 0.28, '#e8dcc4');
-        }
+      const r = s.r, F = Art.fig;
+      F.begin(ctx, e, s, Art.figs.john, e.enraged ? '#c8452f' : s.body, '#e8dcc4', s.dark);
+      const jab = e.companion ? (e.jab || 0) : 0;
+      if (e.uppercut > 0) F.st.lean -= 0.18 * (e.uppercut / 0.3);
+      if (jab > 0) { F.st.lean += 0.1 * jab; F.st.step += r * 0.2 * jab; }
+      F.body();
+      if (e.companion && e.fighting) {
+        // On your side: alternating jabs along the punch, the other fist up.
+        const near = e.jabSide !== -1;
+        const dx = Math.abs(Math.cos(e.face)), dy = Math.sin(e.face) * 0.6;
+        const ext = r * (0.7 + 1.0 * jab);
+        const up = e.uppercut > 0 ? -r * 0.9 * (e.uppercut / 0.3) : 0;
+        F.hold(near ? 1 : 0, dx * ext, dy * ext - r * 0.1 + (near ? up : 0));
+        F.hold(near ? 0 : 1, r * 0.55, -r * 0.45);
+      } else if (e.companion) {
+        F.st.hands[0] = F.st.hands[1] = false;
+        F.hold(1, r * 0.3, r * 0.2);
+        F.hold(0, -r * 0.05, r * 0.2);
       } else if (e.enraged) {
         // Fists up.
-        const reach = s.r * (0.85 + s.pose.tell * 0.5);
-        Art.blob(ctx, reach, s.r * 0.1, s.r * 0.3, s.r * 0.3, '#e8dcc4');
-        Art.blob(ctx, reach * 0.7, -s.r * 0.45, s.r * 0.28, s.r * 0.28, '#e8dcc4');
+        const reach = r * (0.85 + s.pose.tell * 0.5);
+        F.hold(1, reach, r * 0.1);
+        F.hold(0, reach * 0.7, -r * 0.45);
       } else {
+        // Hands in his pockets.
+        F.st.hands[0] = F.st.hands[1] = false;
+        F.hold(1, r * 0.3, r * 0.2);
+        F.hold(0, -r * 0.05, r * 0.2);
+      }
+      F.draw(ctx, e, s, Art.torso.john);
+      if (!e.companion && !e.enraged) {
         ctx.globalAlpha = 0.5;
         ctx.fillStyle = '#cfe0f5';
         ctx.font = '9px system-ui';
         ctx.textAlign = 'center';
         ctx.scale(s.flip, 1);   // keep the text readable when facing left
-        ctx.fillText('...', 0, -s.r * 1.5);
+        ctx.fillText('...', 0, -r * 1.5);
         ctx.globalAlpha = 1;
       }
     },
@@ -1045,7 +1093,7 @@ Art.rig = {
     const c = Math.cos(st.lean), s = Math.sin(st.lean);
     for (let i = 0; i < 2; i++) {
       // Shoulders sit on the leaning torso: rotate about the hip.
-      const bx = i ? spec.shoulderX : -spec.shoulderX;
+      const bx = (i ? spec.shoulderX : -spec.shoulderX) + (spec.shoulderOX || 0);
       const by = spec.shoulderY - spec.hipY;
       R.sx[i] = bx * c - by * s + R.ox;
       R.sy[i] = bx * s + by * c + spec.hipY + R.oy;
@@ -1063,8 +1111,9 @@ Art.rig = {
       // The foot moves with the body while it is lifted (cs > 0) and is
       // planted, sliding back under the body, while it is down.
       const lift = cs > 0 ? cs * spec.lift * st.walk : 0;
-      const hx = side * spec.hipX + st.lunge * 0.35;
-      const fx = side * (spec.hipX + st.stance) + st.dir * sn * spec.stride * st.walk + (i ? st.step : 0);
+      const ox = spec.hipOX || 0;   // beasts: the hind legs sit behind the body
+      const hx = side * spec.hipX + ox + st.lunge * 0.35;
+      const fx = side * (spec.hipX + st.stance) + ox + st.dir * sn * spec.stride * st.walk + (i ? st.step : 0);
       Art.rig.ik(R.leg[i], hx, hipY, fx, ground - lift, spec.legA, spec.legB, -1);
 
       let tx, ty;
@@ -1549,6 +1598,771 @@ Art.player = {
       ctx.stroke();
       ctx.beginPath(); ctx.arc(0, -b.h * 0.64, b.headR + 1, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
+    }
+    ctx.restore();
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Update 5.0: the cast on the rig.                                     */
+/*                                                                      */
+/* Every humanoid and legged creature — enemies, minibosses, bosses and */
+/* companions — now stands on Art.rig, the skeleton the player uses.    */
+/* A creature is a figure (Art.figs: bone lengths and anchors in units  */
+/* of its radius, so one figure fits every size) plus its colours, and  */
+/* its draw function does four things:                                   */
+/*                                                                      */
+/*   F.begin(ctx, e, s, fig, arm, hand, leg)  walk, breath, attack body */
+/*   F.body()                                  torso, shoulders          */
+/*   F.hold(i, x, y) / F.strike(i, dy)         hands on the weapon       */
+/*   F.draw(ctx, e, s, torsoFn)                limbs + its own torso     */
+/*                                                                      */
+/* then draws its weapon from the same numbers the hands were given.    */
+/* Attack tells are untouched: the weapon positions and the pose         */
+/* transform are exactly what they were, the arms now simply reach them. */
+/* Like Art.pose, nothing here writes game state; the only memory is     */
+/* the walk clock gait() keeps on the creature. One scratch skeleton,    */
+/* one state, specs cached per figure and radius: no per-frame garbage. */
+/* ------------------------------------------------------------------ */
+
+Art.fig = {
+  R: Art.rig.create(),
+  st: Art.rig.state(),
+  // The attack in progress, by phase: each runs 0..1 through its phase and
+  // is -1 outside it. `ext` is where an attacking hand sits along its reach
+  // (drawn back on the wind-up, full on the blow, -1 with no attack); `k`
+  // the recoil/stagger from Art.recoilAmount.
+  A: { wind: -1, act: -1, rec: -1, ext: -1, k: 0 },
+  sp: null,
+  r: 0,
+  look: null,          // the zombie or ally look being drawn
+  _specs: new Map(),
+
+  // A figure: measurements in units of the radius.
+  def(o) {
+    return Object.assign({
+      sh: -0.55, sx: 0.4, hip: 0.45, hx: 0.24, ground: 1.12,
+      arm: 0.5, armW: 0.24, legW: 0.3, hand: 0.19, foot: 0.16,
+      stride: Art.STRIDE, lean: 0, bob: 0.06, quad: false, sox: 0, hox: 0, fly: false,
+    }, o);
+  },
+
+  spec(Fg, r) {
+    let m = Art.fig._specs.get(Fg);
+    if (!m) { m = new Map(); Art.fig._specs.set(Fg, m); }
+    let sp = m.get(r);
+    if (!sp) {
+      sp = Art.rig.spec({
+        h: r * 2, w: r * 2, arm: Fg.arm * r,
+        armW: Math.max(1.4, Fg.armW * r), legW: Math.max(1.6, Fg.legW * r),
+        handR: Math.max(1.3, Fg.hand * r), foot: Fg.foot * r,
+        shoulderX: Fg.sx * r, hipX: Fg.hx * r, quad: Fg.quad,
+        armCol: '#808080', handCol: '#808080', legCol: '#808080',
+      });
+      sp.shoulderY = Fg.sh * r;
+      sp.hipY = Fg.hip * r;
+      sp.groundY = Fg.ground * r;
+      const leg = sp.groundY - sp.hipY;
+      sp.legA = sp.legB = leg * 0.56;
+      sp.stride = Fg.stride * r;
+      sp.lift = leg * 0.3;
+      sp.armSwing = Fg.arm * r * 0.5;
+      sp.shoulderOX = Fg.sox * r;
+      sp.hipOX = Fg.hox * r;
+      sp.bobAmp = Fg.bob * r;
+      sp._a = sp._h = sp._l = '';
+      m.set(r, sp);
+    }
+    return sp;
+  },
+
+  // Limb colours; the far-side shades are only recomputed when they change.
+  paint(sp, arm, hand, leg) {
+    if (sp._a !== arm) { sp._a = arm; sp.colArm = arm; sp.colArmFar = Art.rig.shade(arm, 0.72); }
+    if (sp._h !== hand) { sp._h = hand; sp.colHand = hand; sp.colHandFar = Art.rig.shade(hand, 0.8); }
+    if (sp._l !== leg) { sp._l = leg; sp.colLeg = leg; sp.colLegFar = Art.rig.shade(leg, 0.72); }
+  },
+
+  begin(ctx, e, s, Fg, arm, hand, leg) {
+    const F = Art.fig, st = F.st, A = F.A, g = s.gait, r = s.r;
+    const sp = F.spec(Fg, r);
+    F.sp = sp; F.r = r;
+    F.paint(sp, arm || '#555555', hand || '#cccccc', leg || '#444444');
+
+    // Walk: the phase gait() integrates; flyers kick their dangling legs.
+    const w = Fg.fly ? 0.3 : (g.walk > 1.3 ? 1.3 : g.walk);
+    st.walk = w;
+    st.phase = Fg.fly ? s.time * 7 + (e.bob || 0) : g.phase;
+    st.dir = g.dir;
+    const b = Fg.fly ? 0 : sp.bobAmp * (w > 1 ? 1 : w) * Math.abs(Math.sin(g.phase));
+    st.bobY = -b;
+    if (b) ctx.translate(0, -b);
+    st.lean = Fg.lean + g.lean * 0.6;
+    st.crouch = 0; st.stance = 0; st.lunge = 0; st.step = 0; st.shake = 0;
+    st.breath = (1 - (w > 1 ? 1 : w)) * (0.5 + 0.5 * Math.sin(s.time * 2.2 + (e.bob || 0))) * r * 0.05;
+    st.free[0] = st.free[1] = true;
+    st.hands[0] = st.hands[1] = true;
+    st.tint = e.flash > 0 ? '#ffffff' : null;
+
+    // Attack: coil back on the wind-up, step into the blow, settle.
+    A.wind = A.act = A.rec = A.ext = -1;
+    const a = e.atk;
+    if (a && a.def) {
+      const d = a.def;
+      if (a.t < d.wind) {
+        const k = A.wind = a.t / d.wind;
+        st.lean -= 0.1 * k; st.crouch += r * 0.07 * k; st.stance += r * 0.05 * k;
+        A.ext = 0.45 - 0.4 * k;
+      } else if (a.t < d.wind + d.active) {
+        const k = A.act = (a.t - d.wind) / d.active;
+        const f = 1 - 0.5 * k;
+        st.lean += 0.14 * f; st.step += r * 0.25 * f; st.lunge += r * 0.06 * f;
+        A.ext = 1;
+      } else {
+        const k = A.rec = U.clamp((a.t - d.wind - d.active) / d.recover, 0, 1);
+        const q = (1 - k) * (1 - k);
+        st.lean += 0.08 * q; st.step += r * 0.15 * q;
+        A.ext = 1 - 0.55 * k;
+      }
+    }
+    // Recoil / stagger: sagging at the knees.
+    A.k = Art._rc.k;
+    if (A.k > 0) { st.lean -= 0.12 * A.k; st.crouch += r * 0.08 * A.k; }
+  },
+
+  body() { Art.rig.body(Art.fig.R, Art.fig.sp, Art.fig.st); },
+
+  hold(i, x, y) {
+    const st = Art.fig.st;
+    st.free[i] = false; st.hx[i] = x; st.hy[i] = y;
+  },
+
+  // The attacking hand along its reach; free when there is no attack.
+  strike(i, dy) {
+    const F = Art.fig, A = F.A;
+    if (A.ext < 0) return;
+    const R = F.R;
+    F.hold(i, R.sx[i] + R.reach * A.ext, R.sy[i] + dy + (1 - A.ext) * F.r * 0.25);
+  },
+
+  draw(ctx, e, s, torso) {
+    const F = Art.fig, st = F.st, R = F.R;
+    // Thrown back: a free hand flies up.
+    if (F.A.k > 0.4 && st.free[0]) F.hold(0, R.sx[0] - F.r * 0.3, R.sy[0] - F.r * 0.7 * F.A.k);
+    Art.rig.limbs(R, F.sp, st);
+    Art.rig.draw(ctx, R, F.sp, st, torso, e, s);
+  },
+
+  // Redraw hand i over a weapon drawn after the body.
+  fist(ctx, i, col, rad) {
+    const F = Art.fig, L = F.R.arm[i];
+    ctx.fillStyle = F.st.tint || col;
+    ctx.beginPath(); ctx.arc(L.ex, L.ey, rad || F.sp.handR, 0, Math.PI * 2); ctx.fill();
+  },
+};
+
+// The figures. Units are the creature's radius.
+Art.figs = {
+  plain: Art.fig.def({}),
+  zombie: Art.fig.def({ arm: 0.55, armW: 0.2, legW: 0.24, hand: 0.17, stride: 0.45 }),
+  zombieLanky: Art.fig.def({ arm: 0.6, armW: 0.18, legW: 0.22, hand: 0.16, stride: 0.6, hip: 0.4 }),
+  skeleton: Art.fig.def({ sx: 0.25, hx: 0.16, arm: 0.55, armW: 0.12, legW: 0.15, hand: 0.13, foot: 0.14 }),
+  robed: Art.fig.def({ sx: 0.38, hx: 0.22, arm: 0.5, armW: 0.24, legW: 0.22, hand: 0.17, stride: 0.4 }),
+  brute: Art.fig.def({ sh: -0.5, sx: 0.72, hx: 0.36, hip: 0.5, arm: 0.6, armW: 0.38, legW: 0.4, hand: 0.34, foot: 0.2, stride: 0.45, lean: 0.06 }),
+  gaunt: Art.fig.def({ sh: -0.7, sx: 0.36, hx: 0.2, hip: 0.55, ground: 1.2, arm: 0.62, armW: 0.16, legW: 0.2, hand: 0.15 }),
+  plate: Art.fig.def({ sx: 0.6, hx: 0.3, arm: 0.5, armW: 0.32, legW: 0.36, hand: 0.22, foot: 0.22, stride: 0.42, bob: 0.04 }),
+  imp: Art.fig.def({ sh: -0.3, sx: 0.55, hx: 0.3, hip: 0.55, ground: 1.4, arm: 0.5, armW: 0.18, legW: 0.2, hand: 0.15, fly: true }),
+  hound: Art.fig.def({
+    quad: true, sh: 0.15, sx: 0.08, sox: 0.6, hip: 0.15, hx: 0.08, hox: -0.55, ground: 0.95,
+    arm: 0.42, armW: 0.22, legW: 0.22, hand: 0.1, foot: 0.12, stride: 0.5, bob: 0.05,
+  }),
+  colossus: Art.fig.def({ sh: -0.55, sx: 0.8, hx: 0.4, hip: 0.55, ground: 1.15, arm: 0.6, armW: 0.38, legW: 0.38, hand: 0.42, foot: 0.24, stride: 0.4, bob: 0.03 }),
+  knight: Art.fig.def({ sx: 0.5, hx: 0.25, arm: 0.5, armW: 0.24, legW: 0.28, hand: 0.18, foot: 0.2 }),
+  abomination: Art.fig.def({ sh: -0.6, sx: 0.8, hx: 0.42, hip: 0.6, ground: 1.15, arm: 0.6, armW: 0.42, legW: 0.42, hand: 0.26, foot: 0.24, stride: 0.4, lean: 0.08 }),
+  john: Art.fig.def({ sx: 0.45, hx: 0.26, arm: 0.5, armW: 0.24, legW: 0.28, hand: 0.24 }),
+  slab: Art.fig.def({ sh: -0.35, sx: 0.55, hx: 0.3, hip: 0.5, ground: 1.05, arm: 0.62, armW: 0.32, legW: 0.32, hand: 0.34, foot: 0.2, stride: 0.45 }),
+  lean: Art.fig.def({ sx: 0.35, hx: 0.26, hip: 0.5, ground: 1.1, arm: 0.62, armW: 0.24, legW: 0.28, hand: 0.24 }),
+  ally: Art.fig.def({ sh: -0.6, sx: 0.48, hx: 0.26, hip: 0.45, ground: 1.15, arm: 0.5, armW: 0.24, legW: 0.28, hand: 0.2 }),
+};
+
+/* Day-ZEE looks. A null skin or shirt is the creature's own colour; the
+   hands mode says where Art.zombie puts the hands. Static, so drawing one
+   allocates nothing. */
+Art.looks = {
+  shambler: { shirt: '#4a5a6a', skin: null },
+  sprinter: { shirt: '#6a3a2a', skin: null, lean: 0.35, lanky: true },
+  spewer: {
+    shirt: '#5a5a3a', skin: null, belly: 1.35,
+    // Bile at the mouth, worse as it loads.
+    extra(ctx, e, s, r) {
+      const k = s.pose.tell;
+      if (k > 0) Art.blob(ctx, r * 0.6, -r * 0.85, r * (0.12 + k * 0.2), r * (0.1 + k * 0.14), '#c4e86b');
+    },
+  },
+  hazmat: {
+    shirt: null, skin: '#d8c860', belly: 1.15, hood: '#e0c84a',
+    // Gas mask and a cracked visor that glows as it is about to rupture.
+    extra(ctx, e, s, r) {
+      ctx.fillStyle = '#2a2a24';
+      ctx.fillRect(r * 0.2, -r * 1.0, r * 0.45, r * 0.35);
+      ctx.fillStyle = s.pose.tell > 0 ? `rgba(196,232,107,${0.4 + s.pose.tell * 0.6})` : '#8a9a6a';
+      ctx.fillRect(r * 0.05, -r * 1.28, r * 0.5, r * 0.22);
+      ctx.fillStyle = '#1a1a1a';
+      ctx.fillRect(-r * 0.15, -r * 0.95, r * 0.22, r * 0.22);   // filter canister
+    },
+  },
+  grunt: { shirt: null, skin: '#9aa87a', helmet: '#4a5a2a', vest: '#3a4426', hands: 'rifle', len: 1.0 },
+  gunner: { shirt: null, skin: '#8a9a6a', helmet: '#3a4426', vest: '#2a3018', belly: 1.25, hands: 'gun' },
+  grenadier: { shirt: null, skin: '#9aa87a', helmet: '#5a4a2a', vest: '#4a3a1e', hands: 'grenade' },
+  riot: { shirt: null, skin: '#8a9a7a', helmet: '#1c222c', visor: true, hands: 'shield' },
+  sniper: { shirt: '#4a5a3a', skin: '#8a9a7a', hood: '#3c4a2c', ghillie: true, hands: 'rifle', len: 1.6 },
+  colonel: {
+    shirt: '#4a5a32', skin: '#9aa87a', vest: '#3a4426', belly: 1.1, hands: 'rifle', len: 1.3,
+    // Officer's cap and a chest of medals.
+    MEDALS: ['#ffd479', '#c8452f', '#7ea8ff', '#ffd479'],
+    extra(ctx, e, s, r) {
+      ctx.fillStyle = '#2a3218';
+      ctx.fillRect(r * 0.0, -r * 1.42, r * 0.62, r * 0.16);
+      ctx.fillRect(r * 0.05, -r * 1.56, r * 0.5, r * 0.16);
+      ctx.fillStyle = '#ffd479';
+      ctx.fillRect(r * 0.24, -r * 1.52, r * 0.1, r * 0.08);
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = Art.looks.colonel.MEDALS[i];
+        ctx.fillRect(-r * 0.3 + i * r * 0.14, -r * 0.4, r * 0.1, r * 0.14);
+      }
+    },
+  },
+};
+
+/* Torsos: each creature's body and head, drawn by Art.rig.draw in the
+   leaning upper-body frame between the far limbs and the near ones. */
+Art.torso = {
+  plain(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body;
+    ctx.fillRect(-r * 0.6, -r * 0.85, r * 1.2, r * 1.38);
+    ctx.fillStyle = s.dark;
+    ctx.fillRect(-r * 0.6, -r * 0.85, r * 1.2, r * 0.38);
+    Art.blob(ctx, 0, -r * 1.25, r * 0.5, r * 0.5, s.body);
+    Art.eyes(ctx, r * 0.12, -r * 1.32, r * 0.17, Math.max(2.4, r * 0.18), e.aggro ? '#ff6b52' : '#1a1a20');
+  },
+
+  skeleton(ctx, e, s) {
+    const r = s.r;
+    Art.limb(ctx, -r * 0.05, r * 0.5, -r * 0.05, -r * 0.45, r * 0.34, s.body);
+    ctx.strokeStyle = s.dark;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, -r * 0.35 + i * r * 0.25);
+      ctx.lineTo(r * 0.3, -r * 0.35 + i * r * 0.25);
+      ctx.stroke();
+    }
+    Art.blob(ctx, 0, -r * 0.88, r * 0.52, r * 0.5, s.body);
+    Art.eyes(ctx, 0, -r * 0.98, 3.6, 3, '#2a2418');
+  },
+
+  sentinel(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.dark;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.75, r * 0.95);
+    ctx.lineTo(-r * 0.5, -r * 0.7);
+    ctx.lineTo(r * 0.5, -r * 0.7);
+    ctx.lineTo(r * 0.75, r * 0.95);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, -r * 0.55);
+    ctx.quadraticCurveTo(0, -r * 1.5, r * 0.55, -r * 0.55);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1a1a20';
+    ctx.fillRect(-r * 0.28, -r * 0.85, r * 0.56, r * 0.22);
+    ctx.fillStyle = e.aggro ? '#ff6b52' : '#5e5238';
+    ctx.fillRect(-r * 0.2, -r * 0.8, r * 0.14, r * 0.12);
+    ctx.fillRect(r * 0.06, -r * 0.8, r * 0.14, r * 0.12);
+  },
+
+  brute(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.95, r * 0.55);
+    ctx.lineTo(-r * 0.8, -r * 0.75);
+    ctx.lineTo(r * 0.8, -r * 0.75);
+    ctx.lineTo(r * 0.95, r * 0.55);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = s.dark;
+    ctx.fillRect(-r * 0.85, -r * 0.75, r * 1.7, r * 0.3);
+    Art.blob(ctx, 0, -r * 1.0, r * 0.4, r * 0.36, s.body);
+    Art.eyes(ctx, 0, -r * 1.08, 3.4, 3, e.aggro ? '#ff6b52' : '#2a1d13');
+  },
+
+  revenant(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.48, r * 0.75);
+    ctx.lineTo(-r * 0.42, -r * 0.9);
+    ctx.lineTo(r * 0.42, -r * 0.9);
+    ctx.lineTo(r * 0.48, r * 0.75);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = s.dark;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.42, -r * 0.9); ctx.lineTo(0, -r * 0.2);
+    ctx.lineTo(r * 0.42, -r * 0.9); ctx.closePath(); ctx.fill();
+    Art.blob(ctx, 0, -r * 1.15, r * 0.38, r * 0.44, s.body);
+    Art.eyes(ctx, 0, -r * 1.25, 3.2, 3, '#ff3b1f');
+  },
+
+  ironclad(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body;
+    ctx.fillRect(-r * 0.72, -r * 0.85, r * 1.44, r * 1.38);
+    ctx.fillStyle = s.dark;
+    ctx.fillRect(-r * 0.72, -r * 0.85, r * 1.44, r * 0.34);
+    // Helm with a visor slit.
+    Art.blob(ctx, 0, -r * 1.08, r * 0.44, r * 0.42, s.body);
+    ctx.fillStyle = '#14171c';
+    ctx.fillRect(-r * 0.34, -r * 1.14, r * 0.68, r * 0.16);
+    if (e.aggro) {
+      ctx.fillStyle = '#ff6b52';
+      ctx.fillRect(-r * 0.22, -r * 1.12, r * 0.14, r * 0.1);
+      ctx.fillRect(r * 0.08, -r * 1.12, r * 0.14, r * 0.1);
+    }
+  },
+
+  k9(ctx, e, s) {
+    Art.torso.hound(ctx, e, s);
+    // A torn vest and the patch still hanging on.
+    ctx.fillStyle = '#2a2a2a';
+    ctx.fillRect(-s.r * 0.6, -s.r * 0.5, s.r * 1.1, s.r * 0.5);
+    ctx.fillStyle = '#c8b060';
+    ctx.fillRect(-s.r * 0.25, -s.r * 0.42, s.r * 0.35, s.r * 0.2);
+  },
+
+  lancer(ctx, e, s) {
+    const r = s.r;
+    // Ghostly robe with a ragged hem.
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.6, -r * 0.7);
+    ctx.lineTo(r * 0.6, -r * 0.7);
+    for (let i = 0; i <= 4; i++) {
+      const hx = r * 0.7 - i * r * 0.35;
+      ctx.lineTo(hx, r * (0.95 + ((i % 2) ? 0.2 : 0) + Math.sin(s.time * 6 + i) * 0.08));
+    }
+    ctx.closePath(); ctx.fill();
+    Art.blob(ctx, 0, -r * 0.95, r * 0.45, r * 0.45, s.dark);
+    ctx.fillStyle = '#e8fff8';
+    ctx.fillRect(-r * 0.3, -r * 1.0, r * 0.6, 2.4);                             // visor slit
+  },
+
+  colossus(ctx, e, s) {
+    const r = s.r;
+    // A stacked body of stone with violet cracks.
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.0, r * 0.65); ctx.lineTo(-r * 0.85, -r * 0.8);
+    ctx.lineTo(r * 0.85, -r * 0.8); ctx.lineTo(r * 1.0, r * 0.65);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#d0a6ff'; ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.6 + Math.sin(s.time * 4) * 0.3;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.4, -r * 0.6); ctx.lineTo(-r * 0.1, -r * 0.1); ctx.lineTo(-r * 0.3, r * 0.4);
+    ctx.moveTo(r * 0.3, -r * 0.7); ctx.lineTo(r * 0.5, -r * 0.2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    Art.blob(ctx, 0, -r * 1.05, r * 0.42, r * 0.36, s.body);
+    Art.eyes(ctx, 0, -r * 1.12, 4, 3.5, '#d0a6ff');
+  },
+
+  hexknight(ctx, e, s) {
+    const r = s.r;
+    // A ragged cloak behind.
+    ctx.fillStyle = '#24183a';
+    ctx.beginPath(); ctx.moveTo(-r * 0.55, -r * 0.7); ctx.lineTo(-r * 1.1, r * 1.1 + Math.sin(s.time * 4) * 3); ctx.lineTo(-r * 0.3, r * 0.6); ctx.fill();
+    ctx.fillStyle = '#3a2a4c';
+    ctx.fillRect(-r * 0.6, -r * 0.8, r * 1.2, r * 1.35);
+    ctx.fillStyle = s.body;
+    ctx.fillRect(-r * 0.6, -r * 0.8, r * 1.2, r * 0.3);
+    Art.blob(ctx, 0, -r * 1.1, r * 0.4, r * 0.42, '#3a2a4c');
+    ctx.fillStyle = '#e0b3ff';
+    ctx.shadowBlur = 10; ctx.shadowColor = '#c06aff';
+    ctx.fillRect(-r * 0.25, -r * 1.15, r * 0.5, r * 0.1);
+    ctx.shadowBlur = 0;
+  },
+
+  ABOM_SPOTS: [-0.4, 0.1, 0.3, -0.3, 0.1, 0.45],
+  abomination(ctx, e, s) {
+    const r = s.r;
+    // A swollen mass of stitched flesh.
+    Art.blob(ctx, 0, -r * 0.1, r * 1.05, r * 0.95, s.body);
+    ctx.strokeStyle = '#3a2a2a'; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5 + i * r * 0.3, -r * 0.7);
+      ctx.lineTo(-r * 0.4 + i * r * 0.3, r * 0.4);
+      ctx.stroke();
+    }
+    const P = Art.torso.ABOM_SPOTS;
+    for (let i = 0; i < P.length; i += 2) {
+      ctx.globalAlpha = 0.6 + Math.sin(s.time * 3 + P[i] * 9) * 0.3;
+      Art.blob(ctx, P[i] * r, P[i + 1] * r, r * 0.16, r * 0.14, '#c4e86b');
+    }
+    ctx.globalAlpha = 1;
+    Art.blob(ctx, r * 0.25, -r * 1.05, r * 0.32, r * 0.3, '#9aa87a');
+    Art.eyes(ctx, r * 0.3, -r * 1.12, 3.2, 3, '#ff3b1f');
+  },
+
+  john(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = e.enraged ? '#c8452f' : s.body;
+    ctx.fillRect(-r * 0.55, -r * 0.75, r * 1.1, r * 1.32);
+    Art.blob(ctx, 0, -r * 1.0, r * 0.42, r * 0.44, '#e8dcc4');
+    Art.eyes(ctx, 0, -r * 1.08, 3.4, 3, e.enraged ? '#ff3b1f' : '#2b3c66');
+  },
+
+  hound(ctx, e, s) {
+    const r = s.r;
+    const st = s.gait.cycle * r * 0.4;
+    Art.blob(ctx, 0, 0, r * 1.05, r * 0.55, s.body);
+    // Ribs showing.
+    ctx.strokeStyle = 'rgba(0,0,0,.3)';
+    ctx.lineWidth = 1.3;
+    for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(i * r * 0.25, -r * 0.4); ctx.lineTo(i * r * 0.25, r * 0.3); ctx.stroke(); }
+    Art.blob(ctx, r * 0.95, -r * 0.3, r * 0.48, r * 0.38, s.body);
+    Art.blob(ctx, r * 1.3, -r * 0.2, r * 0.26, r * 0.18, s.dark);   // snout
+    ctx.fillStyle = s.dark;
+    ctx.beginPath(); ctx.moveTo(r * 0.75, -r * 0.6); ctx.lineTo(r * 0.85, -r * 1.05); ctx.lineTo(r * 1.0, -r * 0.62); ctx.fill();
+    Art.limb(ctx, -r * 1.0, -r * 0.1, -r * 1.5, -r * 0.5 + st * 0.3, r * 0.16, s.dark);   // tail
+    ctx.fillStyle = e.aggro ? '#ff6b52' : '#d8d2c4';
+    ctx.fillRect(r * 1.05, -r * 0.45, 2.6, 2.6);
+  },
+
+  imp(ctx, e, s) {
+    const r = s.r;
+    const flap = Math.sin(s.time * 18) * 0.5;
+    ctx.fillStyle = s.dark;
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, -r * 0.2);
+      ctx.lineTo(-r * 1.3, side * r * (0.9 + flap));
+      ctx.lineTo(-r * 0.5, side * r * 0.35);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.shadowBlur = 14; ctx.shadowColor = '#ff7a3c';
+    Art.blob(ctx, 0, 0, r * 0.75, r * 0.85, s.body);
+    ctx.shadowBlur = 0;
+    // Horns and a little flame on top.
+    ctx.fillStyle = s.dark;
+    ctx.beginPath(); ctx.moveTo(-r * 0.4, -r * 0.6); ctx.lineTo(-r * 0.55, -r * 1.15); ctx.lineTo(-r * 0.15, -r * 0.75); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(r * 0.4, -r * 0.6); ctx.lineTo(r * 0.55, -r * 1.15); ctx.lineTo(r * 0.15, -r * 0.75); ctx.fill();
+    Art.blob(ctx, 0, -r * 1.05, r * 0.2, r * 0.3 + Math.sin(s.time * 20) * 1.5, '#ffd479');
+    Art.eyes(ctx, r * 0.15, -r * 0.2, 3.2, 3, '#fff1c9');
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Update 5.0: companions on the rig.                                   */
+/*                                                                      */
+/* Each companion kind is a look: what it holds and what it wears. The  */
+/* figure reads a few numbers npcs.js hands it on a persistent proxy    */
+/* (swingK: 0..1 through a strike or a shot, clapK: through a clap or a */
+/* spin, skillK: through a support skill, the aim) — or, for the        */
+/* Cursed-Totem turncoat, the ordinary enemy attack state.              */
+/* ------------------------------------------------------------------ */
+
+Art.ally = {
+  SKIN: '#e8dcc4',
+  looks: {
+    disgraced: { weapon: 'fists' },
+    switcher: { weapon: 'clap' },
+    emberknight: { weapon: 'blade', pauldrons: '#3a2418' },
+    glasssaint: { weapon: 'fists', halo: true, arm: '#cfe8ff' },
+    medic: { weapon: 'pistol', cross: true, band: '#d42a2a' },
+    sergeant: { weapon: 'rifle', helmet: '#4a5a2a' },
+  },
+
+  figure(ctx, e, s, look, cursed) {
+    const r = s.r, F = Art.fig, A = F.A;
+    F.look = look;
+    F.begin(ctx, e, s, Art.figs.ally, look.arm && !cursed ? look.arm : s.dark, Art.ally.SKIN, s.dark);
+    // How far into a strike: a companion's own swing timer, or the enemy
+    // attack phases when it has turned.
+    let k = -1;
+    if (!cursed) {
+      if (e.swingK >= 0) {
+        k = Math.sin(e.swingK * Math.PI);
+        F.st.lean += 0.12 * k; F.st.step += r * 0.2 * k;
+      }
+      if (e.skillK > 0) { F.st.crouch += r * 0.18 * e.skillK; F.st.lean += 0.1 * e.skillK; }
+    } else if (A.ext >= 0) {
+      k = A.act >= 0 ? 1 : A.wind >= 0 ? -0.6 * A.wind : 1 - A.rec;
+    }
+    F.body();
+    const R = F.R;
+    const ax = Math.abs(Math.cos(e.aim !== undefined ? e.aim : e.face)), ay = Math.sin(e.aim !== undefined ? e.aim : e.face) * 0.7;
+    const w = look.weapon;
+    if (w === 'clap') {
+      // Hands apart, then together on the clap.
+      const c = e.clapK > 0 ? Math.sin(Math.min(1, e.clapK * 1.6) * Math.PI * 0.5) : 0;
+      F.hold(1, U.lerp(r * 0.85, r * 0.55, c), U.lerp(-r * 0.2, -r * 0.35, c));
+      F.hold(0, U.lerp(-r * 0.55, r * 0.5, c), U.lerp(-r * 0.15, -r * 0.35, c));
+      if (k > 0) F.hold(1, R.sx[1] + R.reach * (0.5 + 0.5 * k), R.sy[1] + r * 0.2);
+    } else if (w === 'blade') {
+      // Sword arm swings through the cut; the Flame Wheel spins it round.
+      const ang = e.clapK > 0 ? -e.clapK * Math.PI * 4 : k >= 0 ? U.lerp(-1.3, 0.9, cursed ? (k + 0.6) / 1.6 : e.swingK) : -0.9;
+      Art.ally.bladeAng = ang;
+      F.hold(1, R.sx[1] + Math.cos(ang) * R.reach * 0.75, R.sy[1] + r * 0.35 + Math.sin(ang) * R.reach * 0.6);
+    } else if (w === 'pistol') {
+      const kick = k > 0 && !cursed ? k : 0;
+      if (e.skillK > 0) {
+        // Patch Up: both hands down at work.
+        F.hold(1, r * 0.75, r * 0.55); F.hold(0, r * 0.45, r * 0.6);
+      } else {
+        F.hold(1, R.sx[1] + ax * R.reach * (0.92 - 0.15 * kick), R.sy[1] + ay * R.reach - kick * r * 0.15);
+      }
+    } else if (w === 'rifle') {
+      const kick = k > 0 && !cursed ? k : 0;
+      F.hold(1, r * 0.1 - kick * r * 0.12, -r * 0.2);
+      F.hold(0, r * 0.75 - kick * r * 0.12, -r * 0.27);
+      if (e.skillK > 0) F.hold(0, -r * 0.05, -r * 1.15);      // radio to the ear
+    } else {
+      // Fists: jab with one, guard with the other; support skills raise both.
+      if (e.skillK > 0 && !cursed) {
+        F.hold(1, r * 0.35, -r * 1.35 * e.skillK); F.hold(0, -r * 0.2, -r * 1.25 * e.skillK);
+      } else if (k >= 0 || e.fighting) {
+        const kk = k > 0 ? k : 0;
+        const jab = e.jabSide === -1 ? 0 : 1;
+        F.hold(jab, R.sx[jab] + R.reach * (0.4 + 0.6 * kk), R.sy[jab] + r * 0.3 - kk * r * 0.2);
+        F.hold(1 - jab, r * 0.5, -r * 0.4);
+      }
+    }
+    F.draw(ctx, e, s, Art.ally.torso);
+    // What is in the hand, over it.
+    const L = R.arm[1];
+    if (w === 'blade') {
+      ctx.save();
+      ctx.translate(L.ex, L.ey);
+      ctx.rotate(Art.ally.bladeAng);
+      ctx.shadowBlur = 14; ctx.shadowColor = cursed ? '#ff3b1f' : '#ff8a3c';
+      ctx.fillStyle = cursed ? '#ff5a3c' : '#ffb347';
+      ctx.fillRect(2, -2, r * 1.85, 4);
+      ctx.fillStyle = '#5a4030';
+      ctx.fillRect(-2, -3.5, 4, 7);
+      ctx.restore();
+      F.fist(ctx, 1, Art.ally.SKIN);
+    } else if (w === 'pistol' && !(e.skillK > 0)) {
+      ctx.save();
+      ctx.translate(L.ex, L.ey);
+      ctx.rotate(Math.atan2(ay, ax));
+      ctx.fillStyle = '#2a2a2e'; ctx.fillRect(0, -2, r * 0.75, 3.4);
+      ctx.restore();
+      F.fist(ctx, 1, Art.ally.SKIN);
+    } else if (w === 'rifle') {
+      ctx.fillStyle = '#2a2a2e';
+      const kick = k > 0 && !cursed ? k * r * 0.12 : 0;
+      ctx.fillRect(-r * 0.15 - kick, -r * 0.34, r * 1.65, r * 0.16);
+      ctx.fillStyle = '#4a3a24';
+      ctx.fillRect(-r * 0.35 - kick, -r * 0.3, r * 0.35, r * 0.2);
+      F.fist(ctx, 1, Art.ally.SKIN);
+    }
+  },
+  bladeAng: 0,
+
+  // An afterimage: the figure's silhouette, mid-stride, in one colour.
+  ghost(ctx, x, y, r, face, col, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.scale(Math.cos(face) < 0 ? -1 : 1, 1);
+    ctx.fillStyle = col; ctx.strokeStyle = col;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = r * 0.28;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.2, r * 0.45); ctx.lineTo(-r * 0.45, r * 1.1);
+    ctx.moveTo(r * 0.2, r * 0.45); ctx.lineTo(r * 0.5, r * 1.05);
+    ctx.moveTo(r * 0.35, -r * 0.5); ctx.lineTo(r * 1.2, -r * 0.35);
+    ctx.stroke();
+    ctx.fillRect(-r * 0.55, -r * 0.75, r * 1.1, r * 1.3);
+    ctx.beginPath(); ctx.arc(0, -r * 1.0, r * 0.42, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  },
+
+  // Body, head and what the kind wears, in the leaning frame.
+  torso(ctx, e, s) {
+    const r = s.r, o = Art.fig.look;
+    const cursed = e.type === 'turncoat';
+    ctx.fillStyle = s.body;
+    ctx.shadowBlur = 9; ctx.shadowColor = cursed ? '#ff3b1f' : s.accent;
+    ctx.fillRect(-r * 0.6, -r * 0.9, r * 1.2, r * 1.42);
+    ctx.shadowBlur = 0;
+    Art.blob(ctx, 0, -r * 1.32, r * 0.52, r * 0.52, s.body);
+    const top = -r * 1.32;
+    if (o.pauldrons) { ctx.fillStyle = o.pauldrons; ctx.fillRect(-r * 0.68, -r * 0.92, r * 1.36, r * 0.42); }
+    if (o.cross) {
+      ctx.fillStyle = '#d42a2a';
+      ctx.fillRect(-r * 0.12, -r * 0.55, r * 0.24, r * 0.8); ctx.fillRect(-r * 0.38, -r * 0.27, r * 0.76, r * 0.24);
+    }
+    if (o.band) { ctx.fillStyle = o.band; ctx.fillRect(-r * 0.52, top - r * 0.22, r * 1.04, r * 0.18); }
+    if (o.helmet) {
+      ctx.fillStyle = o.helmet;
+      ctx.beginPath(); ctx.arc(0, top - r * 0.05, r * 0.62, Math.PI, 0); ctx.fill();
+    }
+    if (o.halo) {
+      ctx.globalAlpha = 0.5 + Math.sin(s.time * 3) * 0.2 + (e.skillK > 0 ? 0.4 * e.skillK : 0);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(0, top - r * 0.62, r * 0.6, r * 0.2, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = cursed ? '#ff3b1f' : 'rgba(20,16,24,.85)';
+    ctx.fillRect(r * 0.0, top - r * 0.08, 2.3, 2.3);
+    ctx.fillRect(r * 0.3, top - r * 0.08, 2.3, 2.3);
+  },
+};
+
+/* Update 5.0: Judgement and Judgement 2.0, moved here from the renderer's
+   drawBossForm onto the rig — a torso, two oversized fists on heavy arms,
+   and the gavel-hammer in the near one, raised high on the wind-up and
+   brought down on the blow, exactly as before. */
+Art.figs.judge = Art.fig.def({ sh: -0.62, sx: 0.48, hx: 0.26, hip: 0.5, ground: 1.15, arm: 0.64, armW: 0.3, legW: 0.34, hand: 0.52, foot: 0.22, stride: 0.45 });
+
+Object.assign(Art.enemy, {
+  judgement(ctx, e, s) {
+    const r = s.r, t = s.time, F = Art.fig;
+    const v2 = e.def.palette === 'verdict';
+    const swing = e.atk || e.state === 'chargeWind' || e.state === 'charging' ? 1 : 0;
+    const reach = r * (0.95 + swing * 0.5);
+    const fist = e.flash > 0 ? '#ffffff' : v2 ? '#ffe6a8' : '#cfc7b8';
+    if (v2) {
+      ctx.globalAlpha = 0.6 + Math.sin(t * 5) * 0.2;
+      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3;
+      ctx.shadowBlur = 18; ctx.shadowColor = '#ffb347';
+      ctx.beginPath(); ctx.ellipse(0, -r * 1.62, r * 0.55, r * 0.16, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+    }
+    F.begin(ctx, e, s, Art.figs.judge, s.dark, fist, s.dark);
+    if (swing) F.st.lean += e.atk && e.atk.phase === 'wind' ? -0.08 : 0.1;
+    F.body();
+    F.hold(1, reach, Math.sin(t * 4 + 1) * 3);
+    F.hold(0, -reach * 0.8, Math.sin(t * 4 - 1) * 3);
+    F.draw(ctx, e, s, Art.torso.judgement);
+    // The hammer, in the near fist.
+    const L = F.R.arm[1];
+    const lift = e.atk ? (e.atk.phase === 'wind' ? -1.2 : 0.6) : -0.4;
+    ctx.save();
+    ctx.translate(L.ex, L.ey);
+    ctx.rotate(lift);
+    ctx.fillStyle = '#6b5a48';
+    ctx.fillRect(-3, -r * 1.3, 6, r * 1.3);
+    ctx.fillStyle = v2 ? '#ffd479' : '#e8e2d4';
+    ctx.fillRect(-r * 0.42, -r * 1.55, r * 0.84, r * 0.42);
+    ctx.restore();
+    F.fist(ctx, 1, fist);
+  },
+  judgement2(ctx, e, s) { Art.enemy.judgement(ctx, e, s); },
+});
+
+Art.torso.judgement = function (ctx, e, s) {
+  const r = s.r;
+  ctx.fillStyle = s.body;
+  ctx.fillRect(-r * 0.5, -r * 0.95, r, r * 1.5);
+  ctx.beginPath(); ctx.arc(0, -r * 1.12, r * 0.42, 0, Math.PI * 2); ctx.fill();
+  if (e.def.palette === 'verdict') {
+    ctx.fillStyle = '#c8452f';
+    ctx.fillRect(-r * 0.3, -r * 1.18, r * 0.6, r * 0.1);   // a red blindfold
+  }
+};
+
+/* ------------------------------------------------------------------ */
+/* Update 5.0: shrine animations.                                       */
+/*                                                                      */
+/* Shrines are props, drawn by Game.drawProps; this is what moves on    */
+/* them, read from the state the prop already has (used, active):       */
+/*   idle      runes orbit the stone (faster while a fight is on)       */
+/*   use       a flare: a pillar of light and a ring going out          */
+/*   break     a burst: shards of the stone thrown out with a ring      */
+/* The flare and the burst are timed from the moment the art first sees */
+/* the change; a prop first seen already used plays nothing. The memory */
+/* (`prop._anim`) is art-only and never saved.                          */
+/* ------------------------------------------------------------------ */
+
+Art.shrine = {
+  FLARE: 0.9,
+  BURST: 1.1,
+
+  // Watch the prop's state; returns its memory with the event times.
+  watch(prop, t) {
+    let m = prop._anim;
+    if (!m) m = prop._anim = { used: !!prop.used, active: !!prop.active, tUse: -99, tAct: -99 };
+    if (prop.used && !m.used) m.tUse = t;
+    if (prop.active && !m.active) m.tAct = t;
+    m.used = !!prop.used; m.active = !!prop.active;
+    return m;
+  },
+
+  // Small diamond runes on a tilted orbit; the ones behind the stone dim.
+  runes(ctx, x, y, col, t, n, rad, speed, alpha) {
+    ctx.save();
+    ctx.fillStyle = col;
+    ctx.shadowBlur = 8; ctx.shadowColor = col;
+    for (let i = 0; i < n; i++) {
+      const a = t * speed + (i / n) * Math.PI * 2;
+      const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad * 0.38;
+      const s = 2.2 + Math.sin(a) * 0.8;
+      ctx.globalAlpha = alpha * (Math.sin(a) > 0 ? 1 : 0.45);
+      ctx.beginPath();
+      ctx.moveTo(px, py - s * 1.4); ctx.lineTo(px + s, py); ctx.lineTo(px, py + s * 1.4); ctx.lineTo(px - s, py);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  },
+
+  // Activation / use: a pillar of light and a ring going out.
+  flare(ctx, x, y, col, k) {
+    if (k < 0 || k >= 1) return;
+    const f = 1 - k;
+    ctx.save();
+    ctx.globalAlpha = f * 0.55;
+    ctx.fillStyle = col;
+    ctx.shadowBlur = 24; ctx.shadowColor = col;
+    const w = 14 * (1 - k * 0.6);
+    ctx.fillRect(x - w / 2, y - 70 * Math.min(1, k * 4), w, 70 * Math.min(1, k * 4) + 10);
+    ctx.globalAlpha = f * 0.9;
+    ctx.strokeStyle = col; ctx.lineWidth = 3 * f + 1;
+    ctx.beginPath(); ctx.ellipse(x, y + 8, 10 + k * 60, (10 + k * 60) * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = f;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(x, y - 14, 5 + 10 * f * (1 - f) * 4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  },
+
+  // Break / corruption: shards thrown out and falling, a ring, a flash.
+  burst(ctx, x, y, col, k) {
+    if (k < 0 || k >= 1) return;
+    const f = 1 - k;
+    ctx.save();
+    ctx.globalAlpha = f;
+    ctx.fillStyle = col;
+    ctx.shadowBlur = 10; ctx.shadowColor = col;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + i * 0.37;
+      const d = 8 + k * (40 + (i % 3) * 14);
+      const px = x + Math.cos(a) * d, py = y - 8 + Math.sin(a) * d * 0.55 - 30 * k + 60 * k * k;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(a + k * 8);
+      ctx.fillRect(-2.5, -1.5, 5, 3);
+      ctx.restore();
+    }
+    ctx.globalAlpha = f * 0.8;
+    ctx.strokeStyle = col; ctx.lineWidth = 4 * f + 1;
+    ctx.beginPath(); ctx.ellipse(x, y + 8, 8 + k * 80, (8 + k * 80) * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
+    if (k < 0.25) {
+      ctx.globalAlpha = (0.25 - k) * 4 * 0.8;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(x, y - 8, 26 * (1 - k * 2), 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   },

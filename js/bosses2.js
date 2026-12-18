@@ -361,43 +361,41 @@ class Flood {
 
 Object.assign(Art.enemy, {
   // Gail: the big brother, a slab of a man, the chain wrapped round one fist.
+  // Update 5.0: on the rig — the chain fist is his near hand.
   gail(ctx, e, s) {
-    const r = s.r;
+    const r = s.r, F = Art.fig;
     const spin = e.atk && e.atk.def.spin && e.atk.phase === 'active';
     if (spin) ctx.rotate(s.time * 22);
-    const sw = s.gait.cycle * r * 0.2;
-    Art.limb(ctx, -r * 0.3, r * 0.5, -r * 0.36, r * 1.05 + sw, r * 0.32, s.dark);
-    Art.limb(ctx, r * 0.3, r * 0.5, r * 0.36, r * 1.05 - sw, r * 0.32, s.dark);
-    Art.blob(ctx, 0, 0, r * 0.82, r * 0.75, s.body);
-    ctx.fillStyle = s.dark; ctx.fillRect(-r * 0.82, -r * 0.1, r * 1.64, r * 0.22);   // belt
-    Art.blob(ctx, 0, -r * 0.88, r * 0.4, r * 0.38, '#d8b890');
-    Art.eyes(ctx, r * 0.08, -r * 0.94, 5, 4, '#2a1a0a');
-    ctx.fillStyle = '#5a3a1a'; ctx.fillRect(-r * 0.34, -r * 1.22, r * 0.68, r * 0.16);  // brow band
+    F.begin(ctx, e, s, Art.figs.slab, s.dark, '#d8b890', s.dark);
+    F.body();
     const reach = r * (0.95 + s.pose.tell * 0.45);
-    Art.blob(ctx, reach, r * 0.08, r * 0.36, r * 0.34, '#d8b890');
+    F.hold(1, reach, r * 0.08);
+    F.hold(0, -r * 0.75, r * 0.15 + s.gait.cycle * r * 0.08);
+    F.draw(ctx, e, s, Art.torso.gail);
     ctx.strokeStyle = '#8a8f9a'; ctx.lineWidth = 3;
-    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(reach - i * 5, r * 0.08, 4, 6, 0.6, 0, Math.PI * 2); ctx.stroke(); }
-    Art.blob(ctx, -r * 0.9, r * 0.1, r * 0.3, r * 0.3, '#d8b890');
+    const L = F.R.arm[1];
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(L.ex - i * 5, L.ey, 4, 6, 0.6, 0, Math.PI * 2); ctx.stroke(); }
   },
 
   // Galor: leaner, quicker, a hand-axe in each fist.
   galor(ctx, e, s) {
-    const r = s.r;
+    const r = s.r, F = Art.fig;
     const spin = e.atk && e.atk.def.spin && e.atk.phase === 'active';
     if (spin) ctx.rotate(s.time * 26);
-    const sw = s.gait.cycle * r * 0.24;
-    Art.limb(ctx, -r * 0.28, r * 0.5, -r * 0.34, r * 1.1 + sw, r * 0.3, s.dark);
-    Art.limb(ctx, r * 0.28, r * 0.5, r * 0.34, r * 1.1 - sw, r * 0.3, s.dark);
-    ctx.fillStyle = s.body; ctx.fillRect(-r * 0.6, -r * 0.7, r * 1.2, r * 1.3);
-    Art.blob(ctx, 0, -r * 0.98, r * 0.4, r * 0.4, '#d8b890');
-    Art.eyes(ctx, r * 0.08, -r * 1.04, 4, 3.4, '#2a1a0a');
-    for (const side of [-1, 1]) {
-      const hx = r * (0.85 + s.pose.tell * 0.4), hy = side * r * 0.45;
-      Art.blob(ctx, hx, hy, r * 0.26, r * 0.26, '#d8b890');
-      ctx.fillStyle = '#6b5a48'; ctx.fillRect(hx - 2, hy - r * 0.6, 4, r * 0.6);
+    F.begin(ctx, e, s, Art.figs.lean, s.dark, '#d8b890', s.dark);
+    F.body();
+    const hx = r * (0.85 + s.pose.tell * 0.4);
+    F.hold(1, hx, r * 0.45);
+    F.hold(0, hx, -r * 0.45);
+    F.draw(ctx, e, s, Art.torso.galor);
+    for (let i = 0; i < 2; i++) {
+      const L = F.R.arm[i];
+      const ax = L.ex, ay = L.ey;
+      ctx.fillStyle = '#6b5a48'; ctx.fillRect(ax - 2, ay - r * 0.6, 4, r * 0.6);
       ctx.fillStyle = '#c8ccd4';
-      ctx.beginPath(); ctx.moveTo(hx, hy - r * 0.6); ctx.lineTo(hx + r * 0.36, hy - r * 0.48); ctx.lineTo(hx, hy - r * 0.3); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(ax, ay - r * 0.6); ctx.lineTo(ax + r * 0.36, ay - r * 0.48); ctx.lineTo(ax, ay - r * 0.3); ctx.fill();
     }
+    F.fist(ctx, 1, '#d8b890');
   },
 
   // Thrall: on the dragon until the dragon dies, then a horned, half-red
@@ -406,9 +404,11 @@ Object.assign(Art.enemy, {
     const r = s.r, t = s.time;
     if (e.mounted) {
       // The dragon: long body, beating wings, a neck that rears on the wind-up.
+      // Update 5.0: the whole beast rises on each downbeat.
       const beat = Math.sin(t * 7) * 0.5;
+      ctx.translate(0, -Math.cos(t * 7) * r * 0.06);
       ctx.fillStyle = '#5a1a12';
-      for (const side of [-1, 1]) {
+      for (let side = -1; side <= 1; side += 2) {
         ctx.beginPath();
         ctx.moveTo(-r * 0.2, 0);
         ctx.lineTo(-r * 0.6, side * r * (1.5 + beat));
@@ -437,44 +437,35 @@ Object.assign(Art.enemy, {
       ctx.beginPath(); ctx.moveTo(-r * 0.1, -r * 0.2); ctx.lineTo(r * 0.75, -r * 0.6); ctx.stroke();
       return;
     }
-    // On foot.
-    const sw = s.gait.cycle * r * 0.25;
-    Art.limb(ctx, -r * 0.28, r * 0.5, -r * 0.34, r * 1.1 + sw, r * 0.3, '#2a0a0a');
-    Art.limb(ctx, r * 0.28, r * 0.5, r * 0.34, r * 1.1 - sw, r * 0.3, '#5a1a12');
-    ctx.fillStyle = '#d8a080'; ctx.fillRect(-r * 0.55, -r * 0.7, r * 0.55, r * 1.3);   // the human half
-    ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#c8452f'; ctx.fillRect(0, -r * 0.7, r * 0.55, r * 1.3);   // the demon half
-    Art.blob(ctx, 0, -r * 0.98, r * 0.42, r * 0.42, '#c89070');
-    ctx.fillStyle = '#c8452f';
-    ctx.beginPath(); ctx.arc(0, -r * 0.98, r * 0.42, -Math.PI / 2, Math.PI / 2); ctx.fill();
-    ctx.fillStyle = '#1a0606';
-    for (const side of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(side * r * 0.24, -r * 1.3); ctx.lineTo(side * r * 0.52, -r * 1.78); ctx.lineTo(side * r * 0.06, -r * 1.36); ctx.fill();
-    }
-    Art.eyes(ctx, r * 0.1, -r * 1.06, 5, 3.6, '#ffd479');
-    // Enraged: he burns.
-    ctx.globalAlpha = 0.35 + Math.sin(t * 9) * 0.15;
-    Art.blob(ctx, 0, -r * 0.2, r * 1.1, r * 1.2, '#ff6b3c');
-    ctx.globalAlpha = 1;
-    // The pitchfork, levelled on the wind-up.
+    // On foot, on the rig: both hands on the pitchfork, levelled on the wind-up.
+    const F = Art.fig;
     const lift = e.atk && e.atk.phase === 'wind' ? -0.5 : 0;
+    F.begin(ctx, e, s, Art.figs.lean, '#5a1a12', '#c89070', '#2a0a0a');
+    F.body();
+    const c = Math.cos(lift), sn = Math.sin(lift);
+    F.hold(1, r * 0.5 + c * r * 0.15, sn * r * 0.15);
+    F.hold(0, r * 0.5 + c * r * 0.75, sn * r * 0.75);
+    F.draw(ctx, e, s, Art.torso.thrall);
     ctx.save();
     ctx.translate(r * 0.5, 0); ctx.rotate(lift);
     ctx.fillStyle = '#3a3a3a'; ctx.fillRect(-r * 0.4, -2.5, r * 2.0, 5);
     ctx.fillStyle = '#8a8f9a';
-    for (const o of [-1, 0, 1]) ctx.fillRect(r * 1.55, o * r * 0.22 - 2, r * 0.42, 4);
+    for (let o = -1; o <= 1; o++) ctx.fillRect(r * 1.55, o * r * 0.22 - 2, r * 0.42, 4);
     ctx.fillRect(r * 1.52, -r * 0.24, 4, r * 0.48);
     ctx.restore();
+    F.fist(ctx, 1, '#c89070');
   },
 
   // The Luminescence: a robed skull wreathed in halos and wings of light.
+  // Update 5.0: arms of light reach to the two hands; under the robe it
+  // walks.
   luminescence(ctx, e, s) {
-    const r = s.r, t = s.time;
+    const r = s.r, t = s.time, F = Art.fig;
     ctx.save();
-    ctx.scale(s.flip, 1);   // symmetrical light; undo the facing flip
     ctx.globalAlpha = 0.5 + Math.sin(t * 4) * 0.15;
     ctx.fillStyle = '#fff1a8';
     for (let i = 0; i < 6; i++) {
-      for (const side of [-1, 1]) {
+      for (let side = -1; side <= 1; side += 2) {
         const a = -Math.PI / 2 + side * (0.6 + i * 0.22) + Math.sin(t * 2 + i) * 0.05;
         ctx.beginPath();
         ctx.moveTo(0, -r * 0.3);
@@ -483,7 +474,56 @@ Object.assign(Art.enemy, {
         ctx.closePath(); ctx.fill();
       }
     }
+    ctx.restore();
+    // Two hands of light, lifted on the wind-up (one each side, as before:
+    // the near hand on the facing side).
+    const lift = e.atk && e.atk.phase === 'wind' ? -r * 0.6 * s.pose.tell : 0;
+    F.begin(ctx, e, s, Art.figs.robed, '#fff1a8', '#fff6d8', '#d8d0bc');
+    F.body();
+    F.hold(1, r * 1.05, r * 0.1 + lift);
+    F.hold(0, -r * 1.05, r * 0.1 + lift);
+    ctx.globalAlpha = 0.95;
+    F.draw(ctx, e, s, Art.torso.luminescence);
+    for (let i = 0; i < 2; i++) F.fist(ctx, i, '#fff6d8', r * 0.26);
     ctx.globalAlpha = 1;
+  },
+});
+
+/* Update 5.0: the bosses' bodies, in the rig's leaning frame. */
+Object.assign(Art.torso, {
+  gail(ctx, e, s) {
+    const r = s.r;
+    Art.blob(ctx, 0, 0, r * 0.82, r * 0.75, s.body);
+    ctx.fillStyle = s.dark; ctx.fillRect(-r * 0.82, -r * 0.1, r * 1.64, r * 0.22);   // belt
+    Art.blob(ctx, 0, -r * 0.88, r * 0.4, r * 0.38, '#d8b890');
+    Art.eyes(ctx, r * 0.08, -r * 0.94, 5, 4, '#2a1a0a');
+    ctx.fillStyle = '#5a3a1a'; ctx.fillRect(-r * 0.34, -r * 1.22, r * 0.68, r * 0.16);  // brow band
+  },
+  galor(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body; ctx.fillRect(-r * 0.6, -r * 0.7, r * 1.2, r * 1.25);
+    Art.blob(ctx, 0, -r * 0.98, r * 0.4, r * 0.4, '#d8b890');
+    Art.eyes(ctx, r * 0.08, -r * 1.04, 4, 3.4, '#2a1a0a');
+  },
+  thrall(ctx, e, s) {
+    const r = s.r, t = s.time;
+    ctx.fillStyle = '#d8a080'; ctx.fillRect(-r * 0.55, -r * 0.7, r * 0.55, r * 1.25);   // the human half
+    ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#c8452f'; ctx.fillRect(0, -r * 0.7, r * 0.55, r * 1.25);   // the demon half
+    Art.blob(ctx, 0, -r * 0.98, r * 0.42, r * 0.42, '#c89070');
+    ctx.fillStyle = '#c8452f';
+    ctx.beginPath(); ctx.arc(0, -r * 0.98, r * 0.42, -Math.PI / 2, Math.PI / 2); ctx.fill();
+    ctx.fillStyle = '#1a0606';
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.beginPath(); ctx.moveTo(side * r * 0.24, -r * 1.3); ctx.lineTo(side * r * 0.52, -r * 1.78); ctx.lineTo(side * r * 0.06, -r * 1.36); ctx.fill();
+    }
+    Art.eyes(ctx, r * 0.1, -r * 1.06, 5, 3.6, '#ffd479');
+    // Enraged: he burns.
+    ctx.globalAlpha = 0.35 + Math.sin(t * 9) * 0.15;
+    Art.blob(ctx, 0, -r * 0.2, r * 1.1, r * 1.2, '#ff6b3c');
+    ctx.globalAlpha = 1;
+  },
+  luminescence(ctx, e, s) {
+    const r = s.r, t = s.time;
     ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#f4ecd8';
     ctx.beginPath();
     ctx.moveTo(-r * 0.5, -r * 0.5); ctx.lineTo(r * 0.5, -r * 0.5);
@@ -501,11 +541,7 @@ Object.assign(Art.enemy, {
       ctx.beginPath(); ctx.ellipse(0, -r * (1.45 + k * 0.28), r * (0.55 + k * 0.18), r * (0.16 + k * 0.05), Math.sin(t * 1.5 + k) * 0.2, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.shadowBlur = 0;
-    // Two hands of light, lifted on the wind-up.
-    const lift = e.atk && e.atk.phase === 'wind' ? -r * 0.6 * s.pose.tell : 0;
     ctx.globalAlpha = 0.95;
-    for (const side of [-1, 1]) Art.blob(ctx, side * r * 1.05, r * 0.1 + lift, r * 0.26, r * 0.26, '#fff6d8');
-    ctx.restore();
   },
 });
 
