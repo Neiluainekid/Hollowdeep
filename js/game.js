@@ -21,6 +21,7 @@ class Game {
     this.input = {
       left: 0, right: 0, up: 0, down: 0, dash: false,
       parry: false, parryPressed: false,
+      spaceHeld: false,   // Update 5.0: Space held down (a revive), not just tapped
       mouseL: false, mouseR: false, lPressed: false, rPressed: false,
     };
     this.mouse = { x: 0, y: 0 };
@@ -157,7 +158,8 @@ class Game {
       }
       if (e.code in keyMap) { this.input[keyMap[e.code]] = 1; e.preventDefault(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { this.input.dash = true; e.preventDefault(); }
-      if (e.code === 'Space' && !e.repeat) { this.parryTap(); e.preventDefault(); }
+      if (e.code === 'Space') { this.input.spaceHeld = true; e.preventDefault(); }
+      if (e.code === 'Space' && !e.repeat) this.parryTap();
       if (e.code === 'KeyE') this.interact();
       if (e.code === 'KeyM' && !e.repeat) this.toggleMusic();
       if (e.code === 'KeyR' && !e.repeat) this.openRoulette();
@@ -167,7 +169,7 @@ class Game {
 
     window.addEventListener('keyup', (e) => {
       if (e.code in keyMap) this.input[keyMap[e.code]] = 0;
-      if (e.code === 'Space') this.input.parry = false;
+      if (e.code === 'Space') this.input.parry = this.input.spaceHeld = false;
       if (e.code === 'KeyR') this.closeRoulette();
     });
 
@@ -187,7 +189,7 @@ class Game {
     });
     window.addEventListener('blur', () => {
       this.input.mouseL = this.input.mouseR = false;
-      this.input.parry = this.input.parryPressed = false;
+      this.input.parry = this.input.parryPressed = this.input.spaceHeld = false;
       this.input.left = this.input.right = this.input.up = this.input.down = 0;
     });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -473,6 +475,9 @@ class Game {
         Gear.applyToCompanion(c, item, +1);
       }
       c.hp = U.clamp(cd.hp ?? c.maxHp, 1, c.maxHp);
+      // Update 5.0: a companion saved while down is still down (4.x saves
+      // never carry the flag, so theirs stand up as before).
+      if (cd.downed) c.fall(this, true);
       this.companions.push(c);
       this.companionKinds.add(cd.kind);
       // John was already won over; do not leave a second one standing there.
@@ -1121,6 +1126,43 @@ class Game {
     return U.dist(this.player.x, this.player.y, j.x, j.y) < 86 ? j : null;
   }
 
+  /* ---------------- Update 5.0: reviving companions ---------------- */
+
+  // The nearest downed companion the player is standing over, if any.
+  nearbyDowned() {
+    const p = this.player;
+    let best = null, bestD = Infinity;
+    for (const c of this.companions) {
+      if (!c.downed || c.dead) continue;
+      const d = U.dist(p.x, p.y, c.x, c.y);
+      if (d < DOWNED.REVIVE_RANGE + c.radius + p.radius && d < bestD) { bestD = d; best = c; }
+    }
+    return best;
+  }
+
+  // What the player holds to revive, as the prompt and toasts name it.
+  reviveKeyName() { return this.touch && this.touch.active ? 'USE' : 'SPACE'; }
+
+  /* Hold Space (or USE / PARRY on touch) over a downed companion: after a
+     short grace, so a tap is still just a parry, a 4-second ring fills and
+     they stand up. Letting go or stepping away starts it over. */
+  updateRevive(dt) {
+    const held = this.input.spaceHeld || !!(this.touch && this.touch.reviveHeld());
+    const body = this.player.dead ? null : this.nearbyDowned();
+    for (const c of this.companions) if (c !== body || !held) c.reviveT = 0;
+    if (!held || !body) { this.reviveHold = 0; this.reviveBody = null; return; }
+    if (this.reviveBody !== body) { this.reviveBody = body; this.reviveHold = 0; }
+    this.reviveHold += dt;
+    if (this.reviveHold < DOWNED.REVIVE_GRACE) return;
+    body.reviveT = this.reviveHold - DOWNED.REVIVE_GRACE;
+    if (body.reviveT >= DOWNED.REVIVE_TIME) {
+      body.revive(this);
+      this.reviveHold = 0;
+      this.reviveBody = null;
+      this.hudCache.prompt = null;
+    }
+  }
+
   interact() {
     if (this.state !== 'playing' || this.cinematic) return;
     const john = this.nearbyJohn();
@@ -1160,6 +1202,8 @@ class Game {
       // sip it the moment you find one.
       for (const c of this.companions) {
         if (c.dead) continue;
+        // Update 5.0: the water stands a downed companion back up, too.
+        if (c.downed) { c.revive(this, 1); continue; }
         const h = c.heal(c.maxHp);
         if (h > 0) {
           this.fx.text(c.x, c.y - 30, `+${h}`, c.def.color, 14);
@@ -1460,7 +1504,7 @@ class Game {
 
   // One companion (a random one with something to say) speaks up.
   companionSay(moment, chance = 1) {
-    const alive = this.companions.filter(c => !c.dead);
+    const alive = this.companions.filter(c => c.active);
     if (!alive.length) return;
     U.pick(alive).say(moment, this, chance, true);
   }
@@ -1820,7 +1864,7 @@ class Game {
     const isPlayer = who === p;
 
     document.getElementById('invName').textContent = isPlayer
-      ? `You — ${p.cls.className}` : `${who.def.name} · Lv ${who.level}`;
+      ? `You — ${p.cls.className}` : `${who.def.name} · Lv ${who.level}${who.downed ? ' · DOWN' : ''}`;
     document.getElementById('invSub').textContent = isPlayer
       ? `Level ${p.level} · ${p.weaponName}`
       : `${Math.ceil(who.hp)} / ${who.maxHp} HP · ${who.def.skill ? who.def.skill.name + ' — ' + who.def.skill.desc : ''}`;
@@ -1875,6 +1919,7 @@ class Game {
       el.className = 'bag-item' + (item.cursed ? ' cursed' : '');
       const warn = !isPlayer && item.cursed ? '<em>they will turn on you</em>'
         : !isPlayer && item.ring ? `<em>on ${who.def.name.replace(/^The /, '')}: ${Gear.companionRingDesc(item)}</em>`
+        : !isPlayer && item.mod ? `<em class="ok">on ${who.def.name.replace(/^The /, '')}: ${Gear.companionModDesc(item)}</em>`
         : !isPlayer && item.playerOnly ? '<em>no effect on companions</em>' : '';
       el.innerHTML = this.itemCard(item, warn);
       el.onclick = () => {
@@ -2045,10 +2090,13 @@ class Game {
     for (let i = this.companions.length - 1; i >= 0; i--) {
       const c = this.companions[i];
       // A companion wearing the Cursed Totem does not stay a companion.
-      if (!c.dead && c.equip.ring === 'cursed-totem') this.companionTurns(c);
+      // (A downed one turns when it is back on its feet.)
+      if (c.active && c.equip.ring === 'cursed-totem') this.companionTurns(c);
       c.update(dt, this);
       if (c.dead) this.companions.splice(i, 1);
     }
+
+    this.updateRevive(dt);
 
     for (let i = this.minions.length - 1; i >= 0; i--) {
       const m = this.minions[i];
@@ -2116,6 +2164,12 @@ class Game {
         if (U.dist(m.x, m.y, this.player.x, this.player.y) < m.radius) {
           const res = this.player.takeHit(m.aoeDamage, this, { x: m.x, y: m.y, kind: 'red', source: m.source });
           if (res === 'hit' && m.effect) this.hazardEffect(m.effect);
+        }
+        // Update 5.0: companions standing in it are hit as well.
+        for (const c of this.companions) {
+          if (c.active && U.dist(m.x, m.y, c.x, c.y) < m.radius + c.radius) {
+            c.takeHit(m.aoeDamage, this, { x: m.x, y: m.y, kind: 'red', source: m.source });
+          }
         }
         // Gas grenades and the like leave the ground poisoned.
         if (m.leaves) {
@@ -2271,14 +2325,23 @@ class Game {
       slotEl.classList.add('hidden');
     }
 
-    const john = this.state === 'playing' && !this.cinematic ? this.nearbyJohn() : null;
-    const prop = this.state === 'playing' && !john && !this.cinematic ? this.nearbyProp() : null;
+    this.updatePartyHud();
+
+    const live = this.state === 'playing' && !this.cinematic;
+    const downed = live ? this.nearbyDowned() : null;
+    const john = live && !downed ? this.nearbyJohn() : null;
+    const prop = live && !downed && !john ? this.nearbyProp() : null;
     const promptEl = document.getElementById('prompt');
-    const key = john ? 'john' : prop ? prop.type + (prop.rich ? '+' : '') + this.shrinesDown : '';
+    const key = downed ? 'revive:' + downed.kind + ':' + this.reviveKeyName()
+      : john ? 'john' : prop ? prop.type + (prop.rich ? '+' : '') + this.shrinesDown : '';
     if (cache.prompt !== key) {
       cache.prompt = key;
       const btn = this.touch && this.touch.active ? 'TAP' : 'E';
-      if (john) {
+      if (downed) {
+        // Update 5.0: a body at your feet outranks everything else.
+        promptEl.innerHTML = `<b>Hold ${this.reviveKeyName()}</b> — revive <b>${downed.def.name}</b>`;
+        promptEl.classList.remove('hidden');
+      } else if (john) {
         promptEl.innerHTML = `<b>${btn}</b> — provoke <b>John Space</b> (survive 2:00 without hitting back)`;
         promptEl.classList.remove('hidden');
       } else if (prop) {
@@ -2311,6 +2374,52 @@ class Game {
       } else {
         promptEl.classList.add('hidden');
       }
+    }
+  }
+
+  /* Update 5.0: the party beside your bars — each companion's icon (its
+     colour and glyph) over a small health bar. A downed one goes grey with
+     a revive cross, and its bar fills gold while you hold the revive. The
+     row is rebuilt only when who is in it changes. */
+  updatePartyHud() {
+    const cache = this.hudCache;
+    const list = this.companions.filter(c => !c.dead);
+    const root = document.getElementById('party');
+    const sig = list.map(c => c.kind).join(',');
+    if (cache.party !== sig || !this._partyEls) {
+      cache.party = sig;
+      root.replaceChildren();
+      this._partyEls = list.map(c => {
+        const el = document.createElement('div');
+        el.className = 'pm';
+        el.setAttribute('role', 'img');
+        el.style.setProperty('--c', c.def.color);
+        el.innerHTML = `<span class="pm-ic" aria-hidden="true">${c.def.glyph}</span>`
+          + '<span class="pm-bar"><span class="pm-fill"></span></span>'
+          + '<span class="pm-rv" aria-hidden="true">✚</span>';
+        root.appendChild(el);
+        return { c, el, fill: el.querySelector('.pm-fill'), key: '' };
+      });
+      root.classList.toggle('hidden', !list.length);
+    }
+    for (const m of this._partyEls) {
+      const c = m.c;
+      const reviving = c.downed && c.reviveT > 0;
+      const frac = reviving ? c.reviveT / DOWNED.REVIVE_TIME : c.downed ? 0 : c.hp / c.maxHp;
+      const v = Math.round(U.clamp(frac, 0, 1) * 100) / 100;
+      const state = c.downed ? (reviving ? 'reviving' : 'down') : frac < TACTICS.LOW_HP ? 'low' : 'ok';
+      const key = `${v}|${state}|${Math.ceil(c.hp)}|${c.maxHp}`;
+      if (m.key === key) continue;
+      m.key = key;
+      m.fill.style.transform = `scaleX(${v})`;
+      m.el.classList.toggle('down', c.downed);
+      m.el.classList.toggle('reviving', reviving);
+      m.el.classList.toggle('low', state === 'low');
+      const label = c.downed
+        ? `${c.def.name}: down${reviving ? `, reviving ${Math.round(v * 100)}%` : ` — hold ${this.reviveKeyName()} beside them to revive`}`
+        : `${c.def.name}: ${Math.ceil(c.hp)} / ${c.maxHp} HP`;
+      m.el.setAttribute('aria-label', label);
+      m.el.title = label;
     }
   }
 
@@ -3804,11 +3913,17 @@ class Game {
         : [`SEEN · HIDING IN ${Math.max(0, p.cls.ambush.rehide * p.rehideMul - p.hideT).toFixed(1)}s`, '#8f86b0']);
     }
     if (!tags.length) return;
+    // Update 5.0: the party row lengthens the HUD block; start below it.
+    let top = 112;
+    if (this.companions.some(c => !c.dead)) {
+      const box = document.querySelector('.hud-left').getBoundingClientRect();
+      top = Math.max(top, box.bottom / this.zoom + 19);
+    }
     ctx.save();
     ctx.font = '700 10px system-ui';
     ctx.textAlign = 'left';
     tags.forEach(([txt, col], i) => {
-      const y = 112 + i * 17;
+      const y = top + i * 17;
       const w = ctx.measureText(txt).width + 14;
       ctx.fillStyle = 'rgba(0,0,0,.6)';
       ctx.fillRect(88, y - 11, w, 15);

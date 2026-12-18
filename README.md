@@ -95,6 +95,39 @@ its own Forgotten Shrine boons.
   wind-up numbers, the warning rings and colours are untouched, and nothing
   in combat changed.
 
+### Companions
+
+- **Modifiers finally affect companions.** Each companion has its own
+  **Modifier** slot, like your fifth slot. Put a modifier on them in the
+  inventory (the card says *their hits and shots carry it*) and every hit
+  they land — strikes, skills and shots — applies the same effect your
+  weapon would: burn, frost, chain lightning, poison, bleed, hex or chaos.
+- **Companions take damage.** Enemies now go for them the way they go for a
+  Bone Brute — a companion standing nearer than you draws the attack — and
+  enemy shots and shells hit them.
+- **Downed, not dead.** At 0 HP a companion goes down where it stands,
+  greyed out with a pulsing green cross, and keeps its gear. Enemies ignore
+  the body. **Hold `SPACE` beside it for 4 seconds** to stand it back up at
+  30% health (a gold ring fills; let go or step away and it starts over). A
+  tap is still a parry — the revive only starts after a quarter-second
+  hold. On touch, **hold USE** (it reads *REVIVE* beside a body) or PARRY.
+  **Drinking from a fountain revives** every downed companion at full
+  health. A downed companion stays down through a save, and the next stage
+  sends it home with its gear like the others.
+- **They dodge.** Companions read the same tells you do: a wind-up aimed at
+  them, a red or gold attack about to land on them, a shot or a shell on
+  its way. They sidestep with a short dash, a moment of invulnerability and
+  a faint afterimage (and a *DODGE*), once every 2.5 seconds each. The
+  parry-ring dodge chance still works on top.
+- **They fight smarter.** They go first for whatever is attacking them or
+  you, stay on their target, circle it between blows instead of standing in
+  front of it, and the shooters sidle while they wait to fire and back off
+  further when they are hurt.
+- **The party bar.** Under your own bars, each companion has a small health
+  bar with its icon (its colour and initial). A downed one goes grey with a
+  green cross, and the bar fills gold while you revive it. It works on the
+  phone layout too.
+
 ### Tanker
 
 - **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
@@ -218,7 +251,7 @@ still throws the Smoke Bomb.)
   saves them once, gold rings make their kills pay you more…). The
   inventory card says exactly what a ring will do for whoever you are
   dressing.
-- **Over 100 lines of dialogue** (200 in all) in `js/dialogue.js`.
+- **Over 100 lines of dialogue** (203 in all since 5.0) in `js/dialogue.js`.
   Companions speak in a bubble when they join, when it goes quiet, when a
   fight starts or drags on, on kills, when they are hurt, when *you* are
   low, when they level, when a boss appears, in the arena, after a boss
@@ -393,7 +426,7 @@ then visit `http://localhost:8123`.
 | `LMB` (hold to repeat) | Primary attack — Swing / Pebble |
 | `RMB` (hold to charge, release) | Heavy attack — Cleave / Piercing Shot |
 | `SHIFT` | Dash / Roll — costs energy, grants brief invulnerability |
-| `SPACE` | Parry — a short window that negates blue attacks. As the Ninja, **double-tap** to toggle **Blitz** |
+| `SPACE` | Parry — a short window that negates blue attacks. As the Ninja, **double-tap** to toggle **Blitz**. **Hold** beside a downed companion for 4 s to revive them |
 | `R` | Tap to cycle your loadout, hold to pick from the wheel |
 | `E` | Interact with chests, fountains, shrines, merchants, the Warden's Gate — and John Space |
 | `M` | Music on / off |
@@ -418,7 +451,7 @@ can use either. On a desktop nothing changes.
 | **DASH** · **PARRY** | As the keys. The parry window is 25% wider on touch. As the Ninja, double-tap **PARRY** to toggle **Blitz** |
 | **LOCK** | Switch the lock to the next enemy |
 | **Ability** (shows your loadout icon) | Tap to cycle, hold and drag to pick from the wheel |
-| **USE** | Interact — lights up when there is something to use. The prompt at the bottom of the screen is tappable too |
+| **USE** | Interact — lights up when there is something to use. The prompt at the bottom of the screen is tappable too. Beside a downed companion it reads **REVIVE**: hold it (or PARRY) for 4 s |
 | Top right | Inventory · map · **⌖ lock-on crosshair on/off** · pause · fullscreen |
 | Rhythm break | One big **PARRY** pad — tap it when the ring is in the gold |
 
@@ -610,8 +643,17 @@ game state.
 Two are found locked in cages in every stage and freed with `E`, two more are
 caged only in Sarapolis and two only in Day-ZEE; John Space decides for himself.
 They are persistent — no expiry timer — they pull attacks off you, and
-**drinking from a fountain heals every companion with you**, which is the
-reason to save a fountain rather than sip it the moment you find one.
+**drinking from a fountain heals every companion with you** (and revives any
+that are down), which is the reason to save a fountain rather than sip it the
+moment you find one.
+
+Since 5.0 they **take hits** — enemies go for whichever of you is nearer —
+and at 0 HP they are **downed**, not lost: the body stays where it fell, gear
+and all, until you **hold `SPACE` beside it for 4 seconds** (hold **USE** on a
+phone) or drink from a fountain. They **dodge** telegraphed attacks and shots
+with a quick sidestep (every 2.5 s each), go for whatever is attacking them or
+you, and circle their target between blows. Each one's health shows in the
+**party bar** under yours, with its icon.
 
 | | HP | Skill |
 |---|---|---|
@@ -625,7 +667,8 @@ reason to save a fountain rather than sip it the moment you find one.
 
 Companions **level up** from kills (the full kill if they landed it, a share of
 any kill nearby), gaining health and damage each level. They wear gear in the
-same four slots you do. You get **one of each kind per dungeon**; going down to
+same five slots you do — since 5.0 that includes a **Modifier**, which their
+hits and shots apply just as yours do. You get **one of each kind per dungeon**; going down to
 the next dungeon sends them all home (their gear comes back to your bag) and
 you have to find new ones there.
 
@@ -686,7 +729,7 @@ of their pages. Items that do nothing for a companion, and the totem, say so.
 | **Boots** | Speed |
 | **Ring** | One specific buff: health, regeneration, heal-on-kill, crit, coins, experience, faster attacks, a longer parry window, cheaper dashes, thorns, luck… plus the Jarona Necklace and the Cursed Totem |
 | **Gauntlets** | Damage |
-| **Modifier** | What your hits do: burn, frost, chain lightning, poison, bleed, hex, or chaos (enemies attack each other). Your own weapon only |
+| **Modifier** | What your hits do: burn, frost, chain lightning, poison, bleed, hex, or chaos (enemies attack each other). Your own weapon — or, on a companion, their hits and shots (Update 5.0) |
 
 There are **200 accessories** (and two uniques). The original hundred: 25 per
 slot, the first 24 of each non-ring slot climbing a material ladder from Rag

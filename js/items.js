@@ -136,8 +136,9 @@ const RING_DEFS_4 = [
 ];
 
 /* Modifiers: seven families, four strengths each. Every hit you land with
-   your own weapon applies the family's effect (companions and minions do
-   not carry your modifier). Numbers climb with the price. */
+   your own weapon applies the family's effect. Numbers climb with the price.
+   Update 5.0: companions have a Modifier slot of their own, and their hits
+   (and shots) apply whatever modifier they wear. Minions carry none. */
 const MODIFIER_FAMILIES = [
   {
     kind: 'burn', names: ['Ember Rune', 'Blaze Rune', 'Inferno Rune', 'Hellfire Sigil'],
@@ -251,7 +252,7 @@ function buildAccessories() {
         rarity: ['rare', 'epic', 'legendary', 'legendary'][tier],
         // 1000 at the bottom of the cheapest family, 5000 at the top.
         price: Math.round(1000 + tier * 1250 + fi * 40),
-        desc: fam.desc(value), playerOnly: true,
+        desc: fam.desc(value),
       });
     });
   });
@@ -354,6 +355,11 @@ const Gear = {
       case 'reach': c.reachMul += value * sign; break;
       case 'execute': c.execute += value * sign; break;
     }
+  },
+
+  // What a modifier does on a companion, for the inventory card (Update 5.0).
+  companionModDesc(item) {
+    return item.mod ? 'their hits and shots carry it' : '';
   },
 
   // What a ring does on a companion, for the inventory card.
@@ -460,11 +466,20 @@ const Shop = {
 
 /* ------------------------------------------------------------------ */
 /* Update 4.0: modifier effects. Called from Enemy.takeDamage for every  */
-/* hit the player lands with their own weapon. Damage dealt from in here */
-/* is never itself a "player hit", so effects cannot chain into loops.   */
+/* hit the player lands with their own weapon — and, since 5.0, from     */
+/* Companion.strike and companion shots with the companion's modifier.   */
+/* Damage dealt from in here is never itself a "player hit" nor credited */
+/* to a companion, so effects cannot chain into loops.                   */
 /* ------------------------------------------------------------------ */
 
 const Mods = {
+  /* `attacker` is whoever landed the hit — the player or a companion — and
+     brings its own modifier. A hit that did no damage carries nothing. */
+  apply(attacker, e, game, dealt) {
+    const mod = attacker && attacker.modifier;
+    if (mod && dealt > 0) this.onHit(e, game, mod, dealt);
+  },
+
   onHit(e, game, mod, dealt) {
     const big = e.isHeavyweight;
     const v = mod.value;

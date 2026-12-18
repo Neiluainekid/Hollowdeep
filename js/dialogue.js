@@ -125,6 +125,8 @@ const COMPANION_LINES_SHARED = {
   skill: ['Now!'],
   arena: ['Where... are we?', 'This is no room. This is an arena.'],
   victory: ['We did it.', 'Is it dead? It looks dead.', 'Remind me never to do that again.'],
+  // Update 5.0: back on their feet after being downed.
+  revived: ['Thanks. I owe you one.', 'Still here. Barely.', 'Right. Where were we?'],
 };
 
 const Dialogue = {

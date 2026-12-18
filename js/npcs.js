@@ -18,7 +18,12 @@
    Update 4.0: four more, and they only live in the two later stages — two
    caged in Sarapolis, two in Day-ZEE. Two of them fight from range, and two
    look after you rather than the enemy. John Space also keeps his own look
-   once he joins you. */
+   once he joins you.
+
+   Update 5.0: enemies now go for them too. At 0 HP a companion is downed,
+   not gone — hold Space beside the body to revive it (see DOWNED). They
+   dodge telegraphed blows (DODGE), pick their fights and their footing
+   better (TACTICS), and wear a Modifier like yours. */
 'use strict';
 
 /* ------------------------------------------------------------------ */
@@ -106,9 +111,49 @@ const Follow = {
   },
 };
 
+/* Update 5.0: a companion knocked to 0 HP is downed, not gone. The body
+   stays where it fell with its gear on, out of the fight and ignored by
+   enemies, until the player holds Space (or USE on touch) beside it, or
+   drinks from a fountain. The next stage sends a downed one home like the
+   rest. Game.updateRevive drives the hold; the numbers live here. */
+const DOWNED = {
+  REVIVE_TIME: 4,       // seconds of holding to stand one back up
+  REVIVE_GRACE: 0.25,   // a tap is still a parry: only a hold counts
+  REVIVE_RANGE: 40,     // how far from the body's edge the player may stand
+  REVIVE_HP: 0.3,       // share of their health they get back
+  REVIVE_SHIELD: 1,     // seconds untouchable after standing up
+};
+
+/* Update 5.0: companions read the same tells you do — an enemy winding up
+   at them, a red attack about to land on them, a shot or a shell about to
+   arrive — and sidestep it with a short dash and a moment of i-frames. */
+const DODGE = {
+  COOLDOWN: 2.5,     // per companion
+  IFRAME: 0.32,      // untouchable for this long once the dash starts
+  TIME: 0.18,        // length of the dash
+  SPEED: 540,
+  WARN: 0.32,        // react when a wind-up is this close to landing
+  SCAN: 300,         // attackers further away than this are ignored
+  SHOT_SCAN: 190,    // ...and shots
+  SHOT_WARN: 0.3,    // seconds before a shot would arrive
+  SLIP: 0.4,         // how far the sidestep angles away from the attacker
+};
+
+/* Update 5.0: how companions fight, beyond what each kind does. */
+const TACTICS = {
+  SIGHT: 460,          // how far a companion looks for a fight
+  ATTACKING_ME: 0.5,   // an enemy attacking this companion counts as this much nearer
+  ATTACKING_YOU: 0.6,  // ...and one attacking the player
+  STICKY: 0.85,        // ...and the one it was already fighting
+  LOW_HP: 0.35,        // below this a shooter backs off further
+  STRAFE: 0.8,         // circling speed, as a share of their speed
+  ORBIT_FLIP: [2.5, 5],
+};
+
 const COMPANIONS = {
   disgraced: {
     id: 'disgraced',
+    glyph: 'D',
     name: 'The Disgraced One',
     hp: 200, speed: 142, radius: 13,
     damage: 22, hitCd: 0.85, reach: 52, arc: 1.7,
@@ -118,6 +163,7 @@ const COMPANIONS = {
   },
   switcher: {
     id: 'switcher',
+    glyph: 'S',
     name: 'Switcher',
     hp: 150, speed: 152, radius: 12,
     damage: 9, hitCd: 1.1, reach: 44, arc: 1.6,
@@ -128,6 +174,7 @@ const COMPANIONS = {
   },
   johnspace: {
     id: 'johnspace',
+    glyph: 'J',
     name: 'John Space',
     hp: 500, speed: 158, radius: 14,
     damage: 26, hitCd: 0.8, reach: 56, arc: 1.8,
@@ -142,6 +189,7 @@ const COMPANIONS = {
   /* ---------------- Update 4.0: Sarapolis ---------------- */
   emberknight: {
     id: 'emberknight',
+    glyph: 'E',
     name: 'The Ember Knight',
     hp: 260, speed: 136, radius: 14,
     damage: 24, hitCd: 0.9, reach: 58, arc: 1.9,
@@ -153,6 +201,7 @@ const COMPANIONS = {
   },
   glasssaint: {
     id: 'glasssaint',
+    glyph: 'G',
     name: 'The Glass Saint',
     hp: 170, speed: 146, radius: 12,
     damage: 14, hitCd: 1.0, reach: 50, arc: 1.7,
@@ -165,6 +214,7 @@ const COMPANIONS = {
   /* ---------------- Update 4.0: Day-ZEE ---------------- */
   medic: {
     id: 'medic',
+    glyph: '+',
     name: 'Field Medic Ross',
     hp: 190, speed: 150, radius: 12,
     damage: 12, hitCd: 0.6, reach: 44, arc: 1.6,
@@ -176,6 +226,7 @@ const COMPANIONS = {
   },
   sergeant: {
     id: 'sergeant',
+    glyph: 'H',
     name: 'Sgt. Holloway',
     hp: 300, speed: 138, radius: 13,
     damage: 18, hitCd: 0.7, reach: 50, arc: 1.6,
@@ -246,13 +297,34 @@ class Companion {
     this.lowSaid = false;
     this.playerLowSaid = false;
     this._q = [];
+    // Update 5.0: downed and revived, dodging, and smarter footwork.
+    this.downed = false;
+    this.reviveT = 0;        // seconds of revive held so far (Game.updateRevive)
+    this.fellSide = 1;       // which way the body lies
+    this.dodgeCd = U.rand(0.4, 1.4);
+    this.dodgeT = 0;
+    this.dodgeVx = 0; this.dodgeVy = 0;
+    this.iframe = 0;
+    this.orbit = U.chance(0.5) ? 1 : -1;
+    this.orbitT = U.rand(...TACTICS.ORBIT_FLIP);
+    this._foe = null;
+  }
+
+  // Standing, with you, and in the fight — not downed, not gone.
+  get active() { return !this.dead && !this.downed; }
+
+  // The Modifier slot's effect, or null — the same effects your hits carry.
+  get modifier() {
+    const id = this.equip.modifier;
+    const item = id ? Gear.get(id) : null;
+    return item ? item.mod : null;
   }
 
   /* Say something from js/dialogue.js. One companion talks at a time, and
      none of them more than every few seconds, unless `force` (joining,
      levelling) says the moment matters. */
   say(moment, game, chance = 1, force = false) {
-    if (this.dead) return false;
+    if (!this.active) return false;
     if (!force && (this.barkCd > 0 || (game.barkT || 0) > 0 || Math.random() > chance)) return false;
     const text = Dialogue.line(this.kind, moment);
     if (!text) return false;
@@ -268,13 +340,14 @@ class Companion {
   get speed() { return this.def.speed * (1 + this.gearSpeed); }
 
   heal(n) {
+    if (this.downed) return 0;   // a body needs reviving, not a bandage
     const before = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + n);
     return this.hp - before;
   }
 
   gainXp(n, game) {
-    if (this.dead || this.level >= 20) return;
+    if (!this.active || this.level >= 20) return;
     this.xp += n * this.xpMul;
     while (this.xp >= this.xpNext && this.level < 20) {
       this.xp -= this.xpNext;
@@ -292,7 +365,8 @@ class Companion {
 
   // Same signature as Player/Minion so enemy attack code needs no branching.
   takeHit(amount, game, opts = {}) {
-    if (this.dead) return 'none';
+    if (!this.active) return 'none';
+    if (this.iframe > 0) return 'dodge';   // mid-sidestep, or just stood up
     // A parry ring on a companion is a chance to slip the blow entirely.
     if (this.gearDodge > 0 && Math.random() < this.gearDodge) {
       game.fx.text(this.x, this.y - 30, 'DODGE', '#d8d2c4', 12);
@@ -320,14 +394,49 @@ class Companion {
     return 'hit';
   }
 
-  fall(game) {
-    this.dead = true;
+  /* Update 5.0: 0 HP puts a companion down, not out. The body stays where
+     it fell, gear and all, until it is revived (held Space / USE beside it,
+     or a fountain) or the next stage sends it home. `quiet` is a resumed
+     save: no fanfare. */
+  fall(game, quiet = false) {
+    this.downed = true;
+    this.hp = 0;
+    this.reviveT = 0;
+    this.vx = this.vy = 0;
+    this.flurry = this.punch = this.combo = this.well = this.leap = null;
+    this.hop = 0; this.uppercut = 0;
+    this.swing = 0; this.clap = 0;
+    this.dodgeT = 0; this.iframe = 0;
+    this.bark = null;
+    this.inFight = false;
+    this._foe = null;
+    this.fellSide = U.chance(0.5) ? 1 : -1;
+    if (quiet) return;
     game.fx.spark(this.x, this.y, {
       count: 22, color: [this.def.color, this.def.dark], speedMax: 240, lifeMax: 0.8, sizeMax: 4,
     });
-    game.fx.text(this.x, this.y - 28, `${this.def.name} falls`, '#8fa0b8', 15);
-    game.toast(`${this.def.name} has fallen. A fountain would have helped.`, 4);
-    game.returnCompanionGear(this);
+    game.fx.text(this.x, this.y - 28, `${this.def.name} is down`, '#8fa0b8', 15);
+    game.toast(`${this.def.name} is down. Hold ${game.reviveKeyName()} beside them for ${DOWNED.REVIVE_TIME}s, or drink from a fountain.`, 4.5);
+    game.audio.blip(220, 0.3, 0.1, 'triangle');
+  }
+
+  /* Back on their feet with `frac` of their health (a held revive gives
+     DOWNED.REVIVE_HP; a fountain gives it all). */
+  revive(game, frac = DOWNED.REVIVE_HP) {
+    if (!this.downed) return;
+    this.downed = false;
+    this.reviveT = 0;
+    this.hp = Math.max(1, Math.round(this.maxHp * frac));
+    this.iframe = DOWNED.REVIVE_SHIELD;
+    this.flash = 0.2;
+    this.lowSaid = false;
+    this._anchor = null; this._goal = null;
+    game.fx.ring(this.x, this.y, 34, '#6fbf73', 28);
+    game.fx.spark(this.x, this.y, { count: 20, color: ['#6fbf73', this.def.color, '#ffffff'], speedMax: 200, lifeMax: 0.6 });
+    game.fx.text(this.x, this.y - 34, `${this.def.name} is back`, '#6fbf73', 15);
+    game.audio.blip(660, 0.12, 0.08, 'triangle');
+    game.audio.blip(990, 0.18, 0.07, 'triangle');
+    this.say('revived', game, 1, true);
   }
 
   // One hit from this companion, crediting it for the kill.
@@ -336,7 +445,9 @@ class Companion {
     if (this.bossDmg && foe.isHeavyweight) dmg *= 1 + this.bossDmg;
     if (this.execute && foe.hp / foe.maxHp < 0.33) dmg *= 1 + this.execute;
     foe.lastHitBy = this;
+    const before = foe.hp;
     foe.takeDamage(dmg * (crit ? 1.7 : 1), game, this.x, this.y, knock * this.knockMul, crit);
+    Mods.apply(this, foe, game, before - foe.hp);
     if (foe.dead) {
       if (this.gearKillHeal > 0) this.heal(this.gearKillHeal);
       if (this.gearGold > 0) game.player.gold += Math.round((foe.goldValue || 0) * this.gearGold);
@@ -348,12 +459,21 @@ class Companion {
     return {
       kind: this.kind, hp: this.hp, level: this.level, xp: this.xp,
       equip: { ...this.equip },
+      ...(this.downed ? { downed: true } : {}),
     };
   }
 
   update(dt, game) {
     if (this.dead) return;
+    if (this.downed) {
+      // A body: it only breathes. Reviving it is Game.updateRevive's job.
+      this.flash = Math.max(0, this.flash - dt);
+      this.updateBarks(dt, game);
+      return;
+    }
     const p = game.player;
+    this.dodgeCd = Math.max(0, this.dodgeCd - dt);
+    this.iframe = Math.max(0, this.iframe - dt);
     this.hitCd = Math.max(0, this.hitCd - dt);
     this.swapCd = Math.max(0, this.swapCd - dt);
     this.skillCd = Math.max(0, this.skillCd - dt);
@@ -372,12 +492,12 @@ class Companion {
     if (this.combo) { this.updateCombo(dt, game); return; }
     if (this.well) { this.updateWell(dt, game); return; }
     if (this.leap) { this.updateLeap(dt, game); return; }
+    if (this.dodgeT > 0) { this.updateDodge(dt, game); return; }
+    if (this.tryDodge(game)) return;
 
     // Only fight things near the player: a companion should never wander
     // off chasing something across the map.
-    const nearP = U.dist(this.x, this.y, p.x, p.y) < Follow.LEASH;
-    const foe = nearP ? game.enemyHash.nearest(this.x, this.y, 460,
-      e => e.targetable && U.dist(e.x, e.y, p.x, p.y) < Follow.LEASH) : null;
+    const foe = this.pickFoe(game);
     let ax = 0, ay = 0;
 
     // Chatter: a fight starting, a quiet stretch, you in trouble.
@@ -422,14 +542,17 @@ class Companion {
     else if (foe && this.skillCd <= 0) this.useSkill(game, foe);
 
     if (foe && this.def.ranged) {
-      /* Shooters hold a distance and fire when they have a clear line. */
+      /* Shooters hold a distance, sidle while they wait to fire, and back
+         off further when they are hurt. */
       const rg = this.def.ranged;
       const d = U.dist(this.x, this.y, foe.x, foe.y);
       const ang = U.angle(this.x, this.y, foe.x, foe.y);
-      const want = rg.range * 0.6;
-      const drift = d > rg.range * 0.85 ? 1 : d < want * 0.6 ? -1 : 0;
-      ax = Math.cos(ang) * this.speed * drift;
-      ay = Math.sin(ang) * this.speed * drift;
+      const hurt = this.hp < this.maxHp * TACTICS.LOW_HP;
+      const want = rg.range * (hurt ? 0.85 : 0.6);
+      const drift = d > rg.range * 0.85 ? 1 : d < want * (hurt ? 0.9 : 0.6) ? -1 : 0;
+      const side = drift === 0 ? TACTICS.STRAFE * 0.5 * this.orbit : 0;
+      ax = Math.cos(ang) * this.speed * drift + Math.cos(ang + Math.PI / 2) * this.speed * side;
+      ay = Math.sin(ang) * this.speed * drift + Math.sin(ang + Math.PI / 2) * this.speed * side;
       if (d < rg.range && this.hitCd <= 0 && game.dungeon.lineOfSight(this.x, this.y, foe.x, foe.y)) {
         this.hitCd = rg.cd;
         this.shoot(game, ang, rg);
@@ -437,9 +560,20 @@ class Companion {
     } else if (foe) {
       const d = U.dist(this.x, this.y, foe.x, foe.y);
       const ang = U.angle(this.x, this.y, foe.x, foe.y);
-      ax = Math.cos(ang) * this.speed;
-      ay = Math.sin(ang) * this.speed;
-      if (d < this.reach + foe.radius && this.hitCd <= 0) {
+      const inReach = d < this.reach + foe.radius;
+      if (this.hitCd > 0.12 && d < this.reach + foe.radius + 40) {
+        /* Between blows, circle the target at arm's length instead of
+           standing in front of it — it has to turn to follow. */
+        const hold = this.reach * 0.8 + foe.radius;
+        const radial = U.clamp((d - hold) / 30, -1, 1);
+        const t = ang + this.orbit * Math.PI / 2;
+        ax = (Math.cos(ang) * radial + Math.cos(t) * TACTICS.STRAFE) * this.speed;
+        ay = (Math.sin(ang) * radial + Math.sin(t) * TACTICS.STRAFE) * this.speed;
+      } else {
+        ax = Math.cos(ang) * this.speed;
+        ay = Math.sin(ang) * this.speed;
+      }
+      if (inReach && this.hitCd <= 0) {
         this.hitCd = this.def.hitCd;
         this.swing = 0.22;
         this.swingAngle = ang;
@@ -461,9 +595,109 @@ class Companion {
       ax = v.x; ay = v.y;
     }
 
+    // Change circling direction now and then, or at once on hitting a wall.
+    this.orbitT -= dt;
+    if (this.orbitT <= 0) { this.orbitT = U.rand(...TACTICS.ORBIT_FLIP); this.orbit = -this.orbit; }
     this.vx = U.damp(this.vx, ax, 0.24, dt);
     this.vy = U.damp(this.vy, ay, 0.24, dt);
+    const bx = this.x, by = this.y;
     moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
+    if (foe && this.orbitT < TACTICS.ORBIT_FLIP[0] - 0.5
+      && U.dist(bx, by, this.x, this.y) < Math.hypot(this.vx, this.vy) * dt * 0.3) {
+      this.orbit = -this.orbit;
+      this.orbitT = U.rand(...TACTICS.ORBIT_FLIP);
+    }
+  }
+
+  /* Whom to fight: the nearest enemy near the player, but whatever is
+     attacking this companion or the player comes first, and the one it
+     was already on keeps it unless something clearly closer turns up. */
+  pickFoe(game) {
+    const p = game.player;
+    if (U.dist(this.x, this.y, p.x, p.y) >= Follow.LEASH) { this._foe = null; return null; }
+    let best = null, bestScore = Infinity;
+    for (const e of game.enemyHash.query(this.x, this.y, TACTICS.SIGHT, this._q)) {
+      if (!e.targetable || U.dist(e.x, e.y, p.x, p.y) >= Follow.LEASH) continue;
+      let score = U.dist(this.x, this.y, e.x, e.y);
+      if (score > TACTICS.SIGHT) continue;
+      const t = e.atk && e.atk.target;
+      if (t === this) score *= TACTICS.ATTACKING_ME;
+      else if (t === p) score *= TACTICS.ATTACKING_YOU;
+      if (e === this._foe) score *= TACTICS.STICKY;
+      if (score < bestScore) { bestScore = score; best = e; }
+    }
+    this._foe = best;
+    return best;
+  }
+
+  /* ---------------- Update 5.0: dodging ---------------- */
+
+  /* The direction a blow is coming from (attacker -> this companion), if
+     one is about to land: a wind-up aimed at this companion, a red or
+     heavy tell whose swing covers it, a shot on course for it, or a shell
+     about to come down on it. Null when there is nothing to dodge. */
+  incoming(game) {
+    for (const e of game.enemyHash.query(this.x, this.y, DODGE.SCAN, this._q)) {
+      const a = e.atk;
+      if (!a || a.phase !== 'wind' || e.dead) continue;
+      const def = a.def;
+      if ((def.wind - a.t) / (e.tempo || 1) > DODGE.WARN) continue;
+      const atMe = a.target === this;
+      const red = def.kind === 'red' || def.kind === 'heavy';
+      if (!atMe && !red) continue;
+      const d = U.dist(e.x, e.y, this.x, this.y);
+      if (d > (def.reach || def.range || 120) + e.radius + this.radius + 20) continue;
+      const toMe = U.angle(e.x, e.y, this.x, this.y);
+      if (!atMe && Math.abs(U.angleDiff(a.angle, toMe)) > (def.arc ? def.arc / 2 : 0.5) + 0.3) continue;
+      return toMe;
+    }
+    for (const pr of game.projectiles) {
+      if (pr.dead || pr.owner === 'player') continue;
+      const dx = this.x - pr.x, dy = this.y - pr.y;
+      if (dx * dx + dy * dy > DODGE.SHOT_SCAN * DODGE.SHOT_SCAN) continue;
+      const v2 = pr.vx * pr.vx + pr.vy * pr.vy;
+      if (v2 < 1) continue;
+      const t = (dx * pr.vx + dy * pr.vy) / v2;   // time to the closest pass
+      if (t <= 0 || t > DODGE.SHOT_WARN) continue;
+      const mx = pr.x + pr.vx * t - this.x, my = pr.y + pr.vy * t - this.y;
+      if (mx * mx + my * my < (this.radius + pr.radius + 6) ** 2) return Math.atan2(pr.vy, pr.vx);
+    }
+    for (const m of game.impacts) {
+      if (!m.hostile || m.delay - m.t > DODGE.WARN) continue;
+      if (U.dist(m.x, m.y, this.x, this.y) < m.radius + this.radius) return U.angle(m.x, m.y, this.x, this.y);
+    }
+    return null;
+  }
+
+  // Sidestep across the blow, toward open floor. True if it started one.
+  tryDodge(game) {
+    if (this.dodgeCd > 0) return false;
+    const from = this.incoming(game);
+    if (from === null) return false;
+    const dist = DODGE.SPEED * DODGE.TIME;
+    let side = this.orbit;
+    for (const s of [side, -side]) {
+      const a = from + s * (Math.PI / 2 - DODGE.SLIP);
+      if (!game.dungeon.isSolidAt(this.x + Math.cos(a) * dist, this.y + Math.sin(a) * dist)) { side = s; break; }
+    }
+    const a = from + side * (Math.PI / 2 - DODGE.SLIP);
+    this.dodgeVx = Math.cos(a) * DODGE.SPEED;
+    this.dodgeVy = Math.sin(a) * DODGE.SPEED;
+    this.dodgeT = DODGE.TIME;
+    this.iframe = DODGE.IFRAME;
+    this.dodgeCd = DODGE.COOLDOWN;
+    this.ghosts.push({ x: this.x, y: this.y, t: 0.25 });
+    game.fx.text(this.x, this.y - 30, 'DODGE', 'rgba(216,210,196,.8)', 11);
+    game.audio.dodge();
+    return true;
+  }
+
+  updateDodge(dt, game) {
+    this.dodgeT -= dt;
+    this.vx = this.dodgeVx; this.vy = this.dodgeVy;
+    moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
+    this.ghosts.push({ x: this.x, y: this.y, t: 0.22 });
+    if (this.dodgeT <= 0) { this.vx *= 0.25; this.vy *= 0.25; }
   }
 
   // A companion's shot: credited to them, so the kill levels them up.
@@ -489,12 +723,12 @@ class Companion {
     const p = game.player;
     if (s.id === 'patchUp') {
       // Only worth it when someone is actually hurt.
-      const hurt = p.hp < p.maxHp * 0.8 || game.companions.some(c => !c.dead && c.hp < c.maxHp * 0.7);
+      const hurt = p.hp < p.maxHp * 0.8 || game.companions.some(c => c.active && c.hp < c.maxHp * 0.7);
       if (!hurt || U.dist(this.x, this.y, p.x, p.y) > 420) return;
       const amt = 25 + this.level * 4;
       const h = p.heal(amt);
       if (h > 0) game.fx.text(p.x, p.y - 34, `+${Math.round(h)}`, '#6fbf73', 16);
-      for (const c of game.companions) if (!c.dead) c.heal(amt);
+      for (const c of game.companions) if (c.active) c.heal(amt);
       game.fx.ring(p.x, p.y, 28, '#ff6b6b', 22);
       game.fx.text(this.x, this.y - 34, 'PATCH UP', '#ffffff', 14);
       game.audio.blip(880, 0.12, 0.08, 'sine');
@@ -776,10 +1010,16 @@ class Companion {
   }
 
   draw(ctx, time) {
+    if (this.downed) { this.drawDowned(ctx, time); return; }
     if (this.kind === 'johnspace') { this.drawJohn(ctx, time); return; }
     const y = this.y;
     const r = this.radius;
     ctx.save();
+    // Afterimages from a dodge.
+    for (const g of this.ghosts) {
+      Art.ally.ghost(ctx, g.x, g.y, r, this._face || 0, this.def.color, U.clamp(g.t / 0.25, 0, 1) * 0.3);
+    }
+    ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0,0,0,.34)';
     ctx.beginPath();
     ctx.ellipse(this.x, this.y + r * 0.95, r * 0.85, r * 0.32, 0, 0, Math.PI * 2);
@@ -824,6 +1064,52 @@ class Companion {
     ctx.fillText(`${this.def.name} · Lv ${this.level}`, this.x, y + r * 1.25 + 13);
     ctx.restore();
     this.drawBark(ctx, this.x, top - r * 0.4);
+  }
+
+  /* Update 5.0: a downed companion lies where it fell, greyed out, with a
+     pulsing marker — and, while you hold the revive, a ring filling up. */
+  drawDowned(ctx, time) {
+    const r = this.radius;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,.34)';
+    ctx.beginPath();
+    ctx.ellipse(this.x, this.y + r * 0.5, r * 1.5, r * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.fellSide * Math.PI * 0.46);
+    ctx.globalAlpha = 0.8;
+    ctx.filter = 'grayscale(1) brightness(.7)';
+    Art.drawEnemy(ctx, this.artProxy(time), 0, 0, time, '#7d7a84');
+    ctx.restore();
+
+    const ring = r * 2 + 2;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#6fbf73';
+    ctx.globalAlpha = 0.3 + 0.4 * pulse;
+    ctx.beginPath(); ctx.arc(this.x, this.y, ring + pulse * 4, 0, Math.PI * 2); ctx.stroke();
+    const k = U.clamp(this.reviveT / DOWNED.REVIVE_TIME, 0, 1);
+    if (k > 0) {
+      ctx.globalAlpha = 0.35;
+      ctx.strokeStyle = '#000000'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(this.x, this.y, ring, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#ffd479';
+      ctx.beginPath(); ctx.arc(this.x, this.y, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.65 + 0.35 * pulse;
+    ctx.fillStyle = '#6fbf73';
+    ctx.font = 'bold 15px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✚', this.x, this.y - ring - 10);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(232,226,212,.55)';
+    ctx.font = '9px system-ui';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(`${this.def.name} · down`, this.x, this.y + ring + 12);
+    ctx.restore();
   }
 
   // A speech bubble over the head.

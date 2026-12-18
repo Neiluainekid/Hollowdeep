@@ -1209,7 +1209,10 @@ class Projectile {
         const crit = U.chance(0.1 + game.player.critBonus);
         if (crit) dmg *= 1.7;
         if (this.creditTo) e.lastHitBy = this.creditTo;   // companion shots
+        const hpBefore = e.hp;
         e.takeDamage(dmg, game, this.x, this.y, this.knock, crit, this.fromPlayer ? 'player' : null);
+        // Update 5.0: a companion's shot carries its modifier.
+        if (this.creditTo && !this.fromPlayer) Mods.apply(this.creditTo, e, game, hpBefore - e.hp);
         game.audio.impact(!!this.heavy);
         if (this.effect) this.applyEffect(e, game);
         if (this.aoe) { this.burst(game, e); return; }
@@ -1263,6 +1266,17 @@ class Projectile {
           return;
         }
         if (!this.pierce || result === 'dodge') { this.splat(game); this.dead = true; }
+        return;
+      }
+      // Update 5.0: companions are in the line of fire too.
+      for (const c of game.companions) {
+        if (!c.active || this.hits.has(c)) continue;
+        if (U.dist(this.x, this.y, c.x, c.y) >= c.radius + this.radius) continue;
+        this.hits.add(c);
+        const result = c.takeHit(this.damage, game, { x: this.x, y: this.y, kind: this.kind || 'blue', source: this.shooter });
+        if (result === 'dodge') continue;   // it slips past them
+        if (!this.pierce) { this.splat(game); this.dead = true; }
+        return;
       }
     }
   }
@@ -2019,10 +2033,7 @@ class Enemy {
     this.aggro = true;
     game.fx.text(this.x, this.y - this.radius - 6, crit ? `${dmg}!` : `${dmg}`,
       crit ? '#ffd479' : src === 'dot' ? '#b8e07a' : '#ffffff', crit ? 19 : src === 'dot' ? 12 : 14);
-    if (src === 'player') {
-      const mod = game.player.modifier;
-      if (mod) Mods.onHit(this, game, mod, dmg);
-    }
+    if (src === 'player') Mods.apply(game.player, this, game, dmg);
     const a = U.angle(srcX, srcY, this.x, this.y);
     game.fx.spark(this.x, this.y, {
       count: crit ? 12 : 7, color: [this.def.color, '#ffffff'],
@@ -2338,12 +2349,16 @@ class Enemy {
       const other = game.enemyHash.nearest(this.x, this.y, 360, o => o !== this && o.targetable);
       if (other) return other;
     }
-    if (this.trial || !game.minions || !game.minions.length) return p;
+    if (this.trial) return p;
+    // Update 5.0: companions draw attacks the same way minions do — a
+    // downed one is left alone.
     let best = p, bestD = distToPlayer * 0.85;
-    for (const m of game.minions) {
-      if (m.dead || !m.taunt) continue;
-      const d = U.dist(this.x, this.y, m.x, m.y);
-      if (d < bestD && d < 260) { bestD = d; best = m; }
+    for (const list of [game.minions, game.companions]) {
+      for (const m of list || []) {
+        if (m.dead || m.downed || !m.taunt) continue;
+        const d = U.dist(this.x, this.y, m.x, m.y);
+        if (d < bestD && d < 260) { bestD = d; best = m; }
+      }
     }
     return best;
   }

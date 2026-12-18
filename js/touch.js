@@ -11,6 +11,8 @@
                     HEAVY (hold to charge, drag to aim) · DASH · PARRY ·
                     LOCK (switch target) · ABILITY (tap to cycle, hold and
                     drag to pick) · USE (lights up when there is something)
+                    Update 5.0: beside a downed companion USE reads REVIVE,
+                    and holding it (or PARRY) revives them.
      top right      inventory · map · lock-on crosshair on/off · pause ·
                     fullscreen (Platform binds that one on click: a touch
                     press does not count as the gesture the Fullscreen API
@@ -39,6 +41,8 @@ class TouchControls {
     this.aimDir = 0;
     this.aimDist = 220;
     this.attackHeld = null;   // pointer id holding ATTACK
+    this.useHeld = null;      // pointer id holding USE (a revive)
+    this.parryHeld = null;    // pointer id holding PARRY (also a revive)
     this.lockTarget = null;
     this.lockOn = true;
     try { this.lockOn = localStorage.getItem('hollowdeep.lockon') !== 'off'; } catch { /* private mode */ }
@@ -64,7 +68,7 @@ class TouchControls {
         <button class="tb tb-parry" data-act="parry"><b>⛨</b><span>PARRY</span></button>
         <button class="tb tb-lock" data-act="lock"><b>⌖</b><span>LOCK</span></button>
         <button class="tb tb-ability" data-act="ability"><span id="tbAbilityIcon">R</span></button>
-        <button class="tb tb-use" data-act="use"><b>✋</b><span>USE</span></button>
+        <button class="tb tb-use" data-act="use"><b>✋</b><span id="tbUseName">USE</span></button>
       </div>
       <div class="ttop">
         <button class="ts" data-act="inventory" title="Inventory">🎒</button>
@@ -90,6 +94,7 @@ class TouchControls {
     this.abilityIcon = root.querySelector('#tbAbilityIcon');
     this.attackName = root.querySelector('#tbAttackName');
     this.heavyName = root.querySelector('#tbHeavyName');
+    this.useName = root.querySelector('#tbUseName');
     this.btn = {};
     for (const b of root.querySelectorAll('[data-act]')) this.btn[b.dataset.act] = b;
     this.btn.lockToggle.classList.toggle('off', !this.lockOn);
@@ -185,14 +190,26 @@ class TouchControls {
         g.input.rPressed = true;
         break;
       case 'dash': g.input.dash = true; break;
-      case 'parry': g.parryTap(); setTimeout(() => { g.input.parry = false; }, 90); break;
+      case 'parry':
+        g.parryTap();
+        setTimeout(() => { g.input.parry = false; }, 90);
+        this.capture(e);
+        this.parryHeld = e.pointerId;
+        break;
       case 'ability':
         this.capture(e);
         this.ability = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0, el };
         el.classList.add('held');
         g.openRoulette();
         break;
-      case 'use': g.interact(); break;
+      case 'use':
+        // Beside a downed companion USE is held, not tapped (Game.updateRevive).
+        if (g.player && g.nearbyDowned()) {
+          this.capture(e);
+          this.useHeld = e.pointerId;
+          el.classList.add('held');
+        } else g.interact();
+        break;
       case 'inventory': g.openInventory(); break;
       case 'map': g.toggleMap(); break;
       case 'pause': g.togglePause(); break;
@@ -242,6 +259,16 @@ class TouchControls {
       this.attackHeld = null;
       this.btn.attack.classList.remove('held');
     }
+    if (this.useHeld === e.pointerId) {
+      this.useHeld = null;
+      this.btn.use.classList.remove('held');
+    }
+    if (this.parryHeld === e.pointerId) this.parryHeld = null;
+  }
+
+  // Held USE or PARRY: what a revive needs on touch.
+  reviveHeld() {
+    return this.active && (this.useHeld !== null || this.parryHeld !== null);
   }
 
   /* ---------------- lock-on ---------------- */
@@ -307,7 +334,9 @@ class TouchControls {
   releaseAll() {
     const g = this.game;
     this.attackHeld = null;
-    if (this.btn) this.btn.attack.classList.remove('held');
+    this.useHeld = null;
+    this.parryHeld = null;
+    if (this.btn) { this.btn.attack.classList.remove('held'); this.btn.use.classList.remove('held'); }
     this.move = this.aim = this.heavy = this.ability = null;
     g.input.left = g.input.right = g.input.up = g.input.down = 0;
     g.input.mouseL = g.input.mouseR = false;
@@ -406,9 +435,16 @@ class TouchControls {
     const hmax = hk === 'smoke' ? p.cls.smoke.cooldown : hk === 'flash' ? p.cls.flash.cooldown : 1;
     this.setCd('heavy', hk ? hcd / hmax : 0, false);
     this.setCd('parry', p.parryCd > 0 ? 0.5 : 0, false);
-    // USE glows only when there is something to use.
-    const can = !!(g.nearbyProp() || g.nearbyJohn());
+    // USE glows only when there is something to use — and reads REVIVE
+    // over a downed companion.
+    const downed = !!g.nearbyDowned();
+    const can = downed || !!(g.nearbyProp() || g.nearbyJohn());
     if (this._use !== can) { this._use = can; this.btn.use.classList.toggle('ready', can); }
+    if (this._revive !== downed) {
+      this._revive = downed;
+      this.useName.textContent = downed ? 'REVIVE' : 'USE';
+      this.btn.use.classList.toggle('revive', downed);
+    }
     const locked = !!(this.lockOn && this.lockTarget && !this.lockTarget.dead);
     if (this._locked !== locked) { this._locked = locked; this.btn.lock.classList.toggle('ready', locked); }
   }
