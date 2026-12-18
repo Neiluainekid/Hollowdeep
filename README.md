@@ -22,6 +22,37 @@ its own Forgotten Shrine boons.
 
 ## Update 5.0 — Animations and Representation
 
+### Animations
+
+- **Every class now has two arms and two legs.** The player is built on a
+  new four-limb rig: each arm and leg bends at the elbow or knee, so the
+  motion is smoother than the old body-and-head sprite.
+- **Walking:** the legs stride with the feet planted on the ground while the
+  body bobs over them, and the free arm swings against its leg. Standing
+  still, the shoulders rise and fall with a slow breath.
+- **Weapons sit in the hands.** The sword, slingshot (and rifles), shield
+  and staffs are held in the front hand, and the other hand joins in where
+  it should: on the second blade of the Double Sword, on the slingshot
+  pouch or the rifle's foregrip, on the back of the shield while bracing.
+- **Attacking:** the sword arm follows the arc of the swing, the slingshot
+  pouch is released on each shot and drawn back again, the Riot Shield
+  punches out on a bash, the staff lifts and the off hand pushes the spell
+  out on a cast, and the Ninja jabs alternate between the two fists, each
+  on its own arm.
+- **Charging a heavy:** the body coils back with the feet set — the sword
+  drawn back over the shoulder, the pouch pulled all the way, the staff
+  raised high — and at full charge it trembles with a glow in the hand.
+- **Blocking (Tanker):** bracing plants a wide, low stance with both hands
+  behind the shield.
+- **Parrying:** pressing parry snaps up a guard (the blade held upright,
+  fists crossed, shield forward); landing one plays a quick riposte — a cut,
+  a thrust or a jab — with a flash in the hand.
+- Facing left mirrors the body as before. Nothing about combat changed: the
+  poses read the same swing, charge and parry timings the game uses, so
+  hitboxes and windows are exactly as they were. Blitz afterimages and the
+  Frostbite haze still draw over the new body. Companions, enemies, bosses
+  and shrines keep their current art for now.
+
 ### Tanker
 
 - **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
@@ -491,10 +522,30 @@ Every creature has its own silhouette and its own attack animation, all in
 - **`Art.gait`** derives a walk cycle from actual velocity, so things stride
   faster when they move faster.
 
+- **`Art.rig`** (Update 5.0) is a reusable four-limb skeleton: shoulder and
+  hip anchors on a torso that can lean, crouch, lunge and breathe, and two
+  arms and two legs as two-bone limbs solved with simple IK (`Art.rig.ik`),
+  so hands can sit on a grip and feet stay planted while the body bobs.
+  A creature is data — a `spec` from `Art.rig.spec({ h, w, arm, ...colours })`
+  — plus a `state` it fills each frame from what the game already tracks
+  (walk phase, lean, stance, hand targets; a free hand hangs and swings on
+  its own). `Art.rig.body` places the torso and shoulders,
+  `Art.rig.limbs` solves the feet and arms, and `Art.rig.draw` draws back
+  leg, front leg, back arm, the creature's own torso function, front arm.
+  It reuses scratch objects (`Art.rig.create()` / `Art.rig.state()`) and
+  allocates nothing per frame — one stroked path per limb — so it can draw
+  a crowd. `spec.quad` turns the arms into forelegs for beasts.
+
 Creatures are flipped rather than rotated when facing left, because a full
 rotation reads badly from overhead. The player has a per-class build — the
 Tanker is broad and helmed, the casters are robed and hooded, the Ranger is
-lean — with legs that stride and a torso that leans into a swing.
+lean — expressed as rig measurements in `Art.player.build`. Per-class
+`Art.player.hold` functions place the hands for each state (walk, attack,
+charge, block, parry and riposte), and `Art.player.hands` hands the grip and
+both hand positions to each class's `drawWeapon` in `js/weapons.js`, which
+draws the weapon in the hand. Like `Art.pose`, the player's poses only read
+the swing, charge and parry timers the combat code uses — art never changes
+game state.
 
 ## Companions
 

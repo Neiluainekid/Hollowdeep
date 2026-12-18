@@ -99,13 +99,11 @@ const CLASSES = {
       game.audio.swordSwing(true);
     },
 
+    // Drawn at the main hand (Art.player.hands); the rig's pose sets the tilt
+    // — the swing's sweep, the charge's raise, the parry guard and riposte.
     drawWeapon(ctx, p) {
-      let tilt = -0.5;
-      if (p.swing) {
-        const prog = U.clamp(p.swing.t / p.swing.dur, 0, 1);
-        tilt = U.lerp(-1.3 * p.swing.side, 1.3 * p.swing.side, prog);
-      }
-      ctx.rotate(tilt);
+      const hands = Art.player.hands;
+      const tilt = hands.tilt;
       const blade = (offY) => {
         ctx.fillStyle = '#5c4326';
         ctx.fillRect(-3, offY - 2.2, 9, 4.4);              // grip
@@ -117,10 +115,11 @@ const CLASSES = {
         ctx.fillRect(8, offY - 2.6, 26 * p.rangeMul, 1.6);
       };
       if (p.slotDef && p.slotDef.id === 'doubleSword') {
-        // Two blades, splayed a little so both read at a glance.
-        ctx.save(); ctx.rotate(-0.22); blade(-4); ctx.restore();
-        ctx.save(); ctx.rotate(0.22); blade(4); ctx.restore();
+        // Two blades, one in each hand, splayed a little so both read.
+        ctx.save(); ctx.rotate(tilt - 0.22); blade(0); ctx.restore();
+        ctx.save(); ctx.translate(hands.ox, hands.oy); ctx.rotate(tilt + 0.22); blade(0); ctx.restore();
       } else {
+        ctx.rotate(tilt);
         blade(0);
       }
     },
@@ -274,7 +273,9 @@ const CLASSES = {
       ctx.moveTo(6, 0); ctx.lineTo(14, -7);
       ctx.moveTo(6, 0); ctx.lineTo(14, 7);
       ctx.stroke();
-      const pull = p.charging ? U.clamp(p.chargeT / p.cls.heavy.chargeTime, 0, 1) * 9 : 0;
+      // The off hand holds the pouch: drawn back, released on a shot,
+      // pulled all the way on a charge (Art.player.slingPull).
+      const pull = Art.player.slingPull(p);
       ctx.strokeStyle = 'rgba(230,220,200,.85)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -283,7 +284,7 @@ const CLASSES = {
       if (p.charging) {
         ctx.fillStyle = '#ffffff';
         ctx.shadowBlur = 14; ctx.shadowColor = '#7ea8ff';
-        ctx.beginPath(); ctx.arc(6 - pull, 0, 2.5 + pull * 0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(6 - pull, 0, 2.5 + (pull - 4) * 0.2, 0, Math.PI * 2); ctx.fill();
       }
     },
   },
@@ -392,21 +393,23 @@ Object.assign(CLASSES, {
       const t = p.tier;
       const braced = p.charging;
       ctx.rotate(braced ? 0 : -0.25);
-      // Shield face, held out front and squared up when bracing.
+      // Shield face, gripped from behind by the rig's hand (the origin),
+      // held out front and squared up when bracing.
+      const f = 2;   // the face's inner edge, just in front of the hand
       ctx.fillStyle = t.plate;
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(6, -13, 11, 26, 3) : ctx.rect(6, -13, 11, 26);
+      ctx.roundRect ? ctx.roundRect(f, -13, 11, 26, 3) : ctx.rect(f, -13, 11, 26);
       ctx.fill();
       ctx.fillStyle = 'rgba(0,0,0,.28)';
-      ctx.fillRect(6, -13, 11, 4);
+      ctx.fillRect(f, -13, 11, 4);
       ctx.strokeStyle = t.trim;
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(11.5, -11); ctx.lineTo(11.5, 11); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(f + 5.5, -11); ctx.lineTo(f + 5.5, 11); ctx.stroke();
       if (t.spikes) {
         ctx.fillStyle = '#e8eef5';
         for (let i = -1; i <= 1; i++) {
           ctx.beginPath();
-          ctx.moveTo(17, i * 8 - 3); ctx.lineTo(25, i * 8); ctx.lineTo(17, i * 8 + 3);
+          ctx.moveTo(f + 11, i * 8 - 3); ctx.lineTo(f + 19, i * 8); ctx.lineTo(f + 11, i * 8 + 3);
           ctx.closePath(); ctx.fill();
         }
       }
@@ -414,7 +417,7 @@ Object.assign(CLASSES, {
         ctx.globalAlpha = 0.45 + Math.sin(p.chargeT * 18) * 0.2;
         ctx.strokeStyle = '#8fd4ff';
         ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.arc(12, 0, 20, -1.1, 1.1); ctx.stroke();
+        ctx.beginPath(); ctx.arc(f + 6, 0, 20, -1.1, 1.1); ctx.stroke();
       }
     },
   },
@@ -793,15 +796,15 @@ Object.assign(CLASSES, {
     },
 
     drawWeapon(ctx, p, game) {
-      // Two wrapped fists; the leading one snaps out on each jab.
-      const jab = p.swing ? Math.sin(U.clamp(p.swing.t / p.swing.dur, 0, 1) * Math.PI) : 0;
-      const lead = p.swing && p.swing.side === 1 ? 1 : -1;
-      for (const side of [-1, 1]) {
-        const out = side === lead ? jab * 12 : 0;
-        ctx.fillStyle = p.tier.wrap;
-        ctx.beginPath(); ctx.arc(2 + out, side * 6, 4.4, 0, Math.PI * 2); ctx.fill();
+      // Two wrapped fists, each at the end of its own arm: the rig snaps
+      // the leading one out on each jab (Art.player.hands).
+      const hands = Art.player.hands;
+      for (let i = 0; i < 2; i++) {
+        const fx = i ? hands.mx : hands.ox, fy = i ? hands.my : hands.oy;
+        ctx.fillStyle = p.hurtFlash > 0 ? '#ffffff' : p.tier.wrap;
+        ctx.beginPath(); ctx.arc(fx, fy, 3.6, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(0,0,0,.25)';
-        ctx.fillRect(out - 1, side * 6 - 1, 3, 2);
+        ctx.fillRect(fx - 1, fy - 1, 3, 2);
       }
       if (p.isUnseen()) {
         ctx.globalAlpha = 0.5 + Math.sin((game ? game.time : 0) * 8) * 0.2;

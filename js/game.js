@@ -708,7 +708,7 @@ class Game {
   onParry(p, opts) {
     p.parryT = 0;
     p.parryCd = PARRY.cdSuccess;
-    p.parryFlash = 0.4;
+    p.parryFlash = PARRY.flash;
     p.parries++;
     p.energy = Math.min(p.maxEnergy, p.energy + PARRY.refund);
     p.iframes = Math.max(p.iframes, 0.16);   // brief grace so packs can't chain you
@@ -3387,7 +3387,7 @@ class Game {
   drawPlayer(ctx) {
     const p = this.player;
     if (p.dead) return;
-    const x = p.x, y = p.y + Math.sin(p.bob) * 1.6;
+    const x = p.x, y = p.y + Math.sin(p.bob) * Art.player.bob;
     const c = p.cls.color;
 
     ctx.save();
@@ -3422,7 +3422,8 @@ class Game {
     // Blitz: rainbow afterimages of the Ninja, behind the body.
     if (p.blitzGhosts.length) Art.player.drawGhosts(ctx, p, p.blitzGhosts, BLITZ_GHOST.life);
 
-    // Body — per-class silhouette with a walk cycle, from js/art.js.
+    // Body — per-class silhouette on the four-limb rig, from js/art.js.
+    // It also places the hands this frame (Art.player.hands).
     if (p.iframes > 0 && Math.floor(this.time * 24) % 2 === 0) ctx.globalAlpha = 0.45;
     // Unseen: a faint shimmer in the air where the Ninja is.
     if (p.hidden) ctx.globalAlpha = 0.28 + Math.sin(this.time * 5) * 0.06;
@@ -3437,18 +3438,20 @@ class Game {
       ctx.restore();
     }
 
-    // Weapon in hand
-    const hx = x + Math.cos(p.aim) * 12, hy = y + Math.sin(p.aim) * 12;
+    // Weapon in hand: drawn at the rig's grip, turned to the aim, then the
+    // hand closed over it.
+    const grip = Art.player.hands;
     ctx.save();
-    ctx.translate(hx, hy);
+    ctx.translate(x + grip.gx, y + grip.gy);
     ctx.rotate(p.aim);
     p.cls.drawWeapon(ctx, p, this);
     ctx.restore();
+    Art.player.drawHands(ctx, p, x, y, this.time);
 
     // Parry guard: a bright arc facing the aim, and an afterglow on success.
     if (p.parryT > 0 || p.parryFlash > 0) {
       const open = p.parryT > 0;
-      const a = open ? p.parryT / PARRY.window : p.parryFlash / 0.4;
+      const a = open ? p.parryT / PARRY.window : p.parryFlash / PARRY.flash;
       ctx.save();
       ctx.globalAlpha = open ? 0.45 + a * 0.5 : a * 0.85;
       ctx.strokeStyle = open ? '#8fd4ff' : '#ffffff';

@@ -1422,6 +1422,7 @@ const PARRY = {
   refund: 25,        // energy back on success
   vuln: 1.6,         // damage multiplier against a staggered enemy
   perfectOdds: 20,   // 1-in-20 parries execute a non-boss outright
+  flash: 0.4,        // the success afterglow (and the riposte animation) lasts this long
 };
 
 /* Enemies no longer damage you by touching you. Every attack is a wind-up you

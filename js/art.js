@@ -951,41 +951,496 @@ const Art = {
 };
 
 /* ------------------------------------------------------------------ */
+/* Update 5.0: the four-limb rig.                                       */
+/*                                                                      */
+/* A reusable skeleton: shoulders and hips hang off a torso that can    */
+/* lean, crouch, lunge and breathe, and each arm and leg is a two-bone  */
+/* limb solved with simple IK, so a hand can sit on a weapon grip and a */
+/* foot can stay planted while the body bobs over it.                   */
+/*                                                                      */
+/* Everything is data: a creature is a `spec` (bone lengths, anchors,   */
+/* widths, colours) plus a `state` it fills each frame from what the    */
+/* game already tracks (walk phase, attack phase, charge...). The rig   */
+/* only reads that state. It draws in local space facing +x (the caller */
+/* flips, never rotates) and allocates nothing per frame: `create()`    */
+/* and `state()` hand out the scratch objects once.                     */
+/*                                                                      */
+/*   R = Art.rig.create(); st = Art.rig.state();     // once            */
+/*   Art.rig.body(R, spec, st);     // torso transform, shoulders, hips */
+/*   ...set st.hx/st.hy (or leave st.free) from R.sx/R.sy...           */
+/*   Art.rig.limbs(R, spec, st);    // feet + arm IK                    */
+/*   Art.rig.draw(ctx, R, spec, st, torsoFn, a, b);                    */
+/* ------------------------------------------------------------------ */
+
+Art.rig = {
+  FAR: 0,
+  NEAR: 1,
+
+  // One scratch skeleton. Index 0 is the far limb (drawn behind the torso),
+  // 1 the near one. Arms: root = shoulder, mid = elbow, end = hand.
+  // Legs: root = hip, mid = knee, end = foot.
+  create() {
+    const limb = () => ({ rx: 0, ry: 0, mx: 0, my: 0, ex: 0, ey: 0 });
+    return {
+      arm: [limb(), limb()],
+      leg: [limb(), limb()],
+      sx: [0, 0], sy: [0, 0],     // shoulder anchors, after lean
+      ox: 0, oy: 0,               // upper-body offset (lunge, crouch, breath)
+      lean: 0, pivotY: 0,         // torso rotation and the hip it turns about
+      reach: 0,                   // full arm length
+    };
+  },
+
+  // The per-frame input. Fill what applies; the rest stays neutral.
+  state() {
+    return {
+      phase: 0,      // walk cycle angle
+      walk: 0,       // 0 still .. 1 full stride
+      dir: 1,        // +1 striding forward, -1 backing away
+      bobY: 0,       // body bob already in the origin; feet subtract it to stay planted
+      lean: 0,       // torso tilt in radians, + leans forward
+      crouch: 0,     // hips drop by this many px (bends the knees)
+      stance: 0,     // feet spread wider by this many px each
+      lunge: 0,      // upper body shifted forward by this many px
+      step: 0,       // near foot steps forward by this many px
+      breath: 0,     // shoulders rise by this many px
+      shake: 0,      // tremble, px
+      free: [true, true],   // a free hand hangs and counter-swings by itself
+      hx: [0, 0], hy: [0, 0],
+      tint: null,    // overrides every limb colour (hurt flash)
+      hands: [true, true],  // draw a hand at the end of each arm
+    };
+  },
+
+  /* Two-bone IK from a root toward a target with bone lengths a and b.
+     Writes the middle joint (elbow / knee) into out.mx/my and the end
+     (clamped to reach) into out.ex/ey. `bend` (+1/-1) picks which side the
+     joint bows: in facing-right space +1 drops an arm's elbow, -1 pushes a
+     leg's knee forward. */
+  ik(out, sx, sy, tx, ty, a, b, bend) {
+    let dx = tx - sx, dy = ty - sy;
+    let d = Math.hypot(dx, dy);
+    if (d < 1e-4) { dx = 0; dy = 1; d = 1; }
+    const ux = dx / d, uy = dy / d;
+    const max = a + b - 0.01, min = Math.abs(a - b) + 0.01;
+    if (d > max) d = max; else if (d < min) d = min;
+    let c = (a * a + d * d - b * b) / (2 * a * d);
+    c = c > 1 ? 1 : c < -1 ? -1 : c;
+    const s = Math.sqrt(1 - c * c) * bend;
+    out.rx = sx; out.ry = sy;
+    out.mx = sx + a * (c * ux - s * uy);
+    out.my = sy + a * (c * uy + s * ux);
+    out.ex = sx + ux * d;
+    out.ey = sy + uy * d;
+    return out;
+  },
+
+  // Torso transform, shoulder anchors and hips, from the state.
+  body(R, spec, st) {
+    R.lean = st.lean;
+    R.pivotY = spec.hipY;
+    R.ox = st.lunge + st.shake;
+    R.oy = st.crouch - st.breath;
+    R.reach = spec.armA + spec.armB - 0.2;
+    const c = Math.cos(st.lean), s = Math.sin(st.lean);
+    for (let i = 0; i < 2; i++) {
+      // Shoulders sit on the leaning torso: rotate about the hip.
+      const bx = i ? spec.shoulderX : -spec.shoulderX;
+      const by = spec.shoulderY - spec.hipY;
+      R.sx[i] = bx * c - by * s + R.ox;
+      R.sy[i] = bx * s + by * c + spec.hipY + R.oy;
+    }
+  },
+
+  // Feet (stride with planted contact, lifted swing) and both arms.
+  limbs(R, spec, st) {
+    const hipY = spec.hipY + st.crouch;
+    const ground = spec.groundY - st.bobY;
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      const th = st.phase + (i ? 0 : Math.PI);
+      const sn = Math.sin(th), cs = Math.cos(th);
+      // The foot moves with the body while it is lifted (cs > 0) and is
+      // planted, sliding back under the body, while it is down.
+      const lift = cs > 0 ? cs * spec.lift * st.walk : 0;
+      const hx = side * spec.hipX + st.lunge * 0.35;
+      const fx = side * (spec.hipX + st.stance) + st.dir * sn * spec.stride * st.walk + (i ? st.step : 0);
+      Art.rig.ik(R.leg[i], hx, hipY, fx, ground - lift, spec.legA, spec.legB, -1);
+
+      let tx, ty;
+      if (spec.quad) {
+        // Beasts: the "arms" are forelegs, a quarter-cycle out of step.
+        const q = st.phase + (i ? Math.PI * 0.5 : Math.PI * 1.5);
+        const ql = Math.cos(q) > 0 ? Math.cos(q) * spec.lift * st.walk : 0;
+        tx = R.sx[i] + st.dir * Math.sin(q) * spec.stride * st.walk;
+        ty = ground - ql;
+      } else if (st.free[i]) {
+        // A free hand hangs by the hip and swings against its own leg.
+        tx = R.sx[i] - st.dir * sn * spec.armSwing * st.walk + 1;
+        ty = R.sy[i] + R.reach * 0.86;
+      } else {
+        tx = st.hx[i]; ty = st.hy[i];
+      }
+      Art.rig.ik(R.arm[i], R.sx[i], R.sy[i], tx, ty, spec.armA, spec.armB, 1);
+    }
+  },
+
+  // One stroked polyline per limb; legs get a short foot.
+  limb(ctx, L, w, col, foot) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(L.rx, L.ry);
+    ctx.lineTo(L.mx, L.my);
+    ctx.lineTo(L.ex, L.ey);
+    if (foot) ctx.lineTo(L.ex + foot, L.ey);
+    ctx.stroke();
+  },
+
+  hand(ctx, L, r, col) {
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(L.ex, L.ey, r, 0, Math.PI * 2); ctx.fill();
+  },
+
+  /* Back leg, front leg, back arm, torso (the caller's function, drawn in
+     the leaning upper-body frame), front arm. */
+  draw(ctx, R, spec, st, torsoFn, a, b) {
+    const t = st.tint;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    Art.rig.limb(ctx, R.leg[0], spec.legW, t || spec.colLegFar, spec.foot);
+    Art.rig.limb(ctx, R.leg[1], spec.legW, t || spec.colLeg, spec.foot);
+    Art.rig.limb(ctx, R.arm[0], spec.armW, t || spec.colArmFar, 0);
+    if (st.hands[0]) Art.rig.hand(ctx, R.arm[0], spec.handR, t || spec.colHandFar);
+    ctx.save();
+    ctx.translate(R.ox, R.oy + R.pivotY);
+    ctx.rotate(R.lean);
+    ctx.translate(0, -R.pivotY);
+    torsoFn(ctx, a, b, R);
+    ctx.restore();
+    Art.rig.limb(ctx, R.arm[1], spec.armW, t || spec.colArm, 0);
+    if (st.hands[1]) Art.rig.hand(ctx, R.arm[1], spec.handR, t || spec.colHand);
+  },
+
+  // A darker shade of a #rrggbb colour for the far limbs. Memoised, so it
+  // only allocates the first time a colour is seen.
+  _shades: new Map(),
+  shade(hex, k) {
+    const key = hex + k;
+    let v = Art.rig._shades.get(key);
+    if (!v) {
+      const n = parseInt(hex.slice(1), 16);
+      const f = (c) => Math.round(c * k);
+      v = `rgb(${f(n >> 16 & 255)},${f(n >> 8 & 255)},${f(n & 255)})`;
+      Art.rig._shades.set(key, v);
+    }
+    return v;
+  },
+
+  /* Builds a spec from a few body measurements. Task-sized creatures only
+     need: h (height), w (width), arm (bone length), and colours. Shoulder,
+     hip and ground lines follow the same proportions as the player. */
+  spec(o) {
+    const h = o.h, legLen = h * (0.78 - 0.42);
+    const arm = o.arm || h * 0.36;
+    return {
+      shoulderX: o.shoulderX !== undefined ? o.shoulderX : o.w * 0.12,
+      shoulderY: -h * 0.27,
+      hipX: o.hipX !== undefined ? o.hipX : o.w * 0.12,
+      hipY: h * 0.42,
+      groundY: h * 0.78,
+      legA: legLen * 0.56, legB: legLen * 0.56,
+      armA: arm, armB: arm,
+      stride: o.stride !== undefined ? o.stride : legLen * 0.62,
+      lift: legLen * 0.32,
+      armSwing: o.armSwing !== undefined ? o.armSwing : arm * 0.55,
+      armW: o.armW || 3.4, legW: o.legW || 4.4,
+      foot: o.foot !== undefined ? o.foot : 2.2,
+      handR: o.handR || 2.1,
+      quad: !!o.quad,
+      colArm: o.armCol, colArmFar: Art.rig.shade(o.armCol, 0.72),
+      colHand: o.handCol, colHandFar: Art.rig.shade(o.handCol, 0.8),
+      colLeg: o.legCol, colLegFar: Art.rig.shade(o.legCol, 0.72),
+    };
+  },
+};
+
+/* ------------------------------------------------------------------ */
 /* The player. One body, but each class silhouettes differently: the    */
 /* Tanker is broad and armoured, the Mage is robed, the Ranger is lean. */
+/* Update 5.0: on the rig — two arms and two legs, a hand on the weapon */
+/* and per-state poses for walking, attacking, charging, blocking and   */
+/* parrying.                                                            */
 /* ------------------------------------------------------------------ */
 
 Art.player = {
+  /* Proportions and clothes per class, now also rig measurements: `arm` is
+     one arm bone's length, `armW`/`legW` the limb thickness, `glove` the
+     hand colour (null: bare skin). */
   build: {
-    melee: { w: 15, h: 18, headR: 6.6, shoulders: 1.15, robe: false, helm: 'band' },
-    tanker: { w: 19, h: 19, headR: 6.8, shoulders: 1.35, robe: false, helm: 'full' },
-    ranger: { w: 13, h: 17, headR: 6.2, shoulders: 0.95, robe: false, helm: 'hood' },
-    necromancer: { w: 14, h: 18, headR: 6.3, shoulders: 1.0, robe: true, helm: 'hood' },
-    mage: { w: 13, h: 18, headR: 6.2, shoulders: 0.95, robe: true, helm: 'hood' },
-    ninja: { w: 13, h: 17, headR: 6.1, shoulders: 1.0, robe: false, helm: 'mask' },
+    melee: { w: 15, h: 18, headR: 6.6, shoulders: 1.15, robe: false, helm: 'band', arm: 6.4, armW: 3.8, legW: 4.4, glove: '#8f7245' },
+    tanker: { w: 19, h: 19, headR: 6.8, shoulders: 1.35, robe: false, helm: 'full', arm: 6.8, armW: 4.8, legW: 5.2, glove: '#8fa0b4', handR: 2.6 },
+    ranger: { w: 13, h: 17, headR: 6.2, shoulders: 0.95, robe: false, helm: 'hood', arm: 6.6, armW: 3.2, legW: 4, glove: null },
+    necromancer: { w: 14, h: 18, headR: 6.3, shoulders: 1.0, robe: true, helm: 'hood', arm: 6.2, armW: 3.6, legW: 3.8, glove: null },
+    mage: { w: 13, h: 18, headR: 6.2, shoulders: 0.95, robe: true, helm: 'hood', arm: 6.2, armW: 3.6, legW: 3.8, glove: null },
+    ninja: { w: 13, h: 17, headR: 6.1, shoulders: 1.0, robe: false, helm: 'mask', arm: 6.4, armW: 3.2, legW: 4, glove: null },
   },
 
+  SKIN: '#f0e6d2',
+  LEGS: '#4a4038',
+  bob: 1.6,            // px the body rises and falls per step (the renderer adds it)
+
+  /* What the weapon drawing needs from this frame's pose, filled by draw():
+     gx/gy  the main-hand grip, as an offset from the player's position —
+            the weapon is drawn there, rotated to the aim;
+     mx/my, ox/oy  the main and off hand in that weapon frame;
+     tilt   the sword's angle off the aim; fire  0..1 just after a shot. */
+  hands: {
+    gx: 0, gy: 0, mx: 0, my: 0, ox: 0, oy: 0, tilt: 0, fire: 0,
+    mwx: 0, mwy: 0, mainOver: false, glow: false, riposte: -1,
+  },
+
+  _rig: Art.rig.create(),
+  _st: Art.rig.state(),
+  // Per-class choices for this frame (reused): main-arm angle off the aim
+  // and reach (0..1 of the arm), and where the off hand goes — 0 free,
+  // 1 weapon frame (relative to the grip), 2 aim frame from the far
+  // shoulder, 3 body frame from the far shoulder.
+  _ctl: { ang: 0, reach: 0.75, off: 0, ox: 0, oy: 0, mainOver: true, hands: true },
+  _fire: { cd: 0, peak: 0 },
+  _specs: {},
+  _time: 0,
+
+  specFor(p, b) {
+    let s = Art.player._specs[p.classId];
+    if (!s) {
+      s = Art.player._specs[p.classId] = Art.rig.spec({
+        h: b.h, w: b.w, arm: b.arm,
+        armW: b.armW, legW: b.legW, handR: b.handR || 2.2,
+        // Shoulders at the edges of the mantle, so both arms read.
+        shoulderX: b.w * b.shoulders * 0.4,
+        hipX: b.w * 0.22,
+        armCol: p.cls.torso, handCol: b.glove || Art.player.SKIN, legCol: Art.player.LEGS,
+      });
+    }
+    return s;
+  },
+
+  /* The sword's angle off the aim. A swing keeps the exact sweep the hit
+     arc uses; the other poses raise the blade on the facing side. */
+  swordTilt(p, flip) {
+    const sw = p.swing;
+    if (sw) return U.lerp(-1.3 * sw.side, 1.3 * sw.side, U.clamp(sw.t / sw.dur, 0, 1));
+    if (p.parryFlash > 0) {
+      const f = 1 - p.parryFlash / PARRY.flash;
+      return U.lerp(-1.4, 1.2, 1 - (1 - f) * (1 - f)) * flip;   // the riposte cut
+    }
+    if (p.parryT > 0) return -1.35 * flip;                        // blade up, guard
+    if (p.charging) return (-0.5 - 1.2 * U.clamp(p.chargeT / p.heavyChargeTime, 0, 1)) * flip;
+    return -0.5 * flip;
+  },
+
+  // How far the slingshot pouch is drawn back: held at rest, snapped
+  // forward on a shot and re-drawn, pulled all the way on a charge.
+  slingPull(p) {
+    if (p.charging) return 4 + 10 * U.clamp(p.chargeT / p.heavyChargeTime, 0, 1);
+    return 4 * (1 - Art.player.hands.fire);
+  },
+
+  /* Per-class arm work. Each reads the shared sub-states (`k`) and writes
+     the main arm's angle and reach and the off hand's target into `c`; it
+     may also adjust the body state `st`. */
+  hold: {
+    melee(p, c, st, k) {
+      c.ang = k.tilt * 0.55;
+      c.reach = k.swing >= 0 ? 0.72 + 0.28 * Math.sin(k.swing * Math.PI)
+        : k.riposte >= 0 ? 0.6 + 0.4 * Math.sin(k.riposte * Math.PI)
+          : k.parry ? 0.55 : k.charge >= 0 ? 0.62 : 0.75;
+      if (p.slotDef && p.slotDef.id === 'doubleSword') {
+        c.off = 1; c.ox = -2; c.oy = 7;
+      } else if (k.charge >= 0 || k.parry) {
+        c.off = 3; c.ox = 6; c.oy = 6;              // off hand out for balance
+      }
+      if (k.swing >= 0) {
+        const s = Math.sin(k.swing * Math.PI);
+        st.lean += 0.14 * s * (p.swing.heavy ? 1.6 : 1);
+        st.step += 2.5 * s;
+      }
+    },
+    ranger(p, c, st, k) {
+      if (p.weaponTier > Seq.FIRST) {
+        // Rifle: shouldered, off hand on the foregrip, kicks on each shot.
+        c.reach = 0.72 - 0.14 * k.fire;
+        c.off = 1; c.ox = 13; c.oy = 2;
+        st.lean -= 0.05 * k.fire;
+        return;
+      }
+      // Slingshot: arm out straight, the off hand holds the pouch.
+      c.reach = 0.95;
+      c.off = 1; c.ox = 5 - Art.player.slingPull(p); c.oy = 0;
+      if (k.charge >= 0) st.lean -= 0.06 * k.charge;
+    },
+    tanker(p, c, st, k) {
+      c.mainOver = false;                       // the hand is behind the shield
+      if (k.block) {
+        c.reach = 0.86;
+        c.off = 1; c.ox = 4; c.oy = 9;          // both hands on the shield
+      } else if (k.swing >= 0) {
+        const s = Math.sin(k.swing * Math.PI);  // the bash punches out
+        c.reach = 0.5 + 0.5 * s;
+        st.lunge += 3 * s;
+        st.lean += 0.12 * s;
+      } else if (k.parry || k.riposte >= 0) {
+        c.reach = k.riposte >= 0 ? 0.6 + 0.4 * Math.sin(k.riposte * Math.PI) : 0.9;
+        c.off = 1; c.ox = 4; c.oy = 9;
+      } else {
+        c.reach = 0.6;
+      }
+    },
+    necromancer(p, c, st, k) { Art.player.hold.mage(p, c, st, k); },
+    mage(p, c, st, k) {
+      const flip = k.flip;
+      c.ang = -0.2 * flip;
+      c.reach = 0.7;
+      if (k.charge >= 0) {
+        // Staff raised high, off hand lifted to gather the spell.
+        c.ang = (-0.2 - 0.8 * k.charge) * flip;
+        c.reach = 0.7 + 0.28 * k.charge;
+        c.off = 3; c.ox = 3; c.oy = -4 - 4 * k.charge;
+      } else if (k.parry) {
+        c.ang = -0.7 * flip; c.reach = 0.55;
+        c.off = 3; c.ox = 5; c.oy = 1;
+      } else if (k.riposte >= 0) {
+        c.reach = 0.55 + 0.43 * Math.sin(k.riposte * Math.PI);
+      } else if (k.fire > 0.05) {
+        // Cast: the staff lifts and the off hand pushes the spell out.
+        c.ang = (-0.2 - 0.5 * k.fire) * flip;
+        c.reach = 0.7 + 0.25 * k.fire;
+        c.off = 2; c.ox = 6 + 6 * k.fire; c.oy = 3 * flip;
+      }
+    },
+    ninja(p, c, st, k) {
+      const flip = k.flip;
+      c.mainOver = false;
+      c.hands = false;                          // the fists are the weapon
+      c.off = 2;
+      let jabM = 0, jabO = 0;
+      if (k.swing >= 0) {
+        // Alternating jabs, each fist on its own arm.
+        const j = Math.sin(k.swing * Math.PI);
+        if (p.swing.side === 1) jabM = j; else jabO = j;
+        st.lean += 0.08 * j;
+      } else if (k.riposte >= 0) {
+        jabM = Math.sin(k.riposte * Math.PI);
+      }
+      c.ang = 0.15 * flip;
+      c.reach = 0.58 + 0.42 * jabM;
+      let offReach = 0.5 + 0.48 * jabO;
+      if (k.charge >= 0) { c.reach = 0.58 - 0.18 * k.charge; offReach = 0.5 - 0.14 * k.charge; }
+      if (k.parry) { c.ang = -0.35 * flip; c.reach = 0.45; offReach = 0.55; }
+      const R = Art.player._rig;
+      c.ox = R.reach * offReach; c.oy = -3 * flip;
+    },
+  },
+
+  // Shared sub-states, computed once per frame.
+  _k: { flip: 1, charge: -1, block: false, parry: false, riposte: -1, swing: -1, fire: 0, tilt: 0 },
+
   draw(ctx, p, x, y, time) {
-    const b = Art.player.build[p.classId] || Art.player.build.melee;
-    const sp = Math.hypot(p.vx, p.vy);
-    const moving = sp > 20;
-    const stride = moving ? Math.sin(p.bob * 1.6) : 0;
-    // Lean into a swing, and into a sprint.
-    const swingLean = p.swing ? (1 - U.clamp(p.swing.t / p.swing.dur, 0, 1)) * 0.22 : 0;
-    const braceLean = p.charging ? 0.16 : 0;
+    const P = Art.player;
+    const b = P.build[p.classId] || P.build.melee;
+    const spec = P.specFor(p, b);
+    const R = P._rig, st = P._st, c = P._ctl, k = P._k, H = P.hands;
     const flip = Math.cos(p.aim) < 0 ? -1 : 1;
+    P._time = time;
+
+    // --- read the state the game keeps (never write it) ---
+    k.flip = flip;
+    k.charge = p.charging ? U.clamp(p.chargeT / p.heavyChargeTime, 0, 1) : -1;
+    k.block = p.isBlocking();
+    k.parry = p.parryT > 0;
+    k.riposte = p.parryFlash > 0 ? 1 - p.parryFlash / PARRY.flash : -1;
+    k.swing = p.swing ? U.clamp(p.swing.t / p.swing.dur, 0, 1) : -1;
+    // A shot or cast has no swing to time it by: watch the attack
+    // cooldown jump and fall instead (the art's own memory, not the game's).
+    const m = P._fire;
+    if (p.attackCd > m.cd + 1e-6) m.peak = p.attackCd;
+    m.cd = p.attackCd;
+    k.fire = !p.swing && m.peak > 0 ? U.clamp(p.attackCd / m.peak, 0, 1) : 0;
+    k.tilt = p.cls.id === 'melee' ? P.swordTilt(p, flip) : 0;
+
+    // --- body: walk, breathe, and the state poses ---
+    const sp = Math.hypot(p.vx, p.vy);
+    st.walk = p.dashT > 0 ? 1 : U.clamp((sp - 12) / 130, 0, 1);
+    st.phase = p.bob * 0.8;
+    st.dir = p.vx * flip < -20 ? -1 : 1;
+    st.bobY = Math.sin(p.bob) * P.bob;
+    st.lean = st.walk * 0.1 + (p.dashT > 0 ? 0.16 : 0);
+    st.crouch = 0; st.stance = 0; st.lunge = 0; st.step = 0; st.shake = 0;
+    st.breath = (1 - st.walk) * (0.5 + 0.5 * Math.sin(time * 2.2)) * 0.8;
+    st.tint = p.hurtFlash > 0 ? '#ffffff' : null;
+    if (k.block) {
+      // Brace: planted wide, low, leaning into the shield.
+      st.stance = 5; st.crouch = 2; st.lean += 0.1;
+    } else if (k.charge >= 0) {
+      // Coil: weight back, feet set; a tremble once it is full.
+      st.lean -= 0.12 * k.charge; st.stance = 3; st.crouch = 1.2 * k.charge;
+      if (k.charge >= 1) st.shake = Math.sin(time * 70) * 0.55;
+    }
+    if (k.parry) { st.lean -= 0.06; st.stance += 2; }
+    if (k.riposte >= 0) {
+      const s = Math.sin(k.riposte * Math.PI);
+      st.lunge += 3 * s; st.lean += 0.12 * s; st.step += 2 * s;
+    }
+
+    R.reach = spec.armA + spec.armB - 0.2;   // hold() sizes reaches by it
+    c.ang = 0; c.reach = 0.75; c.off = 0; c.ox = 0; c.oy = 0; c.mainOver = true; c.hands = true;
+    (P.hold[p.cls.id] || P.hold.melee)(p, c, st, k);
+
+    Art.rig.body(R, spec, st);
+
+    // --- hands: the grip in world offsets, then into the rig's frame ---
+    const ang = p.aim + c.ang + Math.sin(st.phase) * 0.06 * st.walk;
+    const rr = R.reach * U.clamp(c.reach, 0.2, 1);
+    H.gx = flip * R.sx[1] + Math.cos(ang) * rr;
+    H.gy = R.sy[1] + Math.sin(ang) * rr;
+    st.free[1] = false;
+    st.hx[1] = H.gx * flip; st.hy[1] = H.gy;
+    const ca = Math.cos(p.aim), sa = Math.sin(p.aim);
+    st.free[0] = c.off === 0;
+    if (c.off === 1 || c.off === 2) {
+      const bx = c.off === 1 ? H.gx : flip * R.sx[0];
+      const by = c.off === 1 ? H.gy : R.sy[0];
+      st.hx[0] = (bx + ca * c.ox - sa * c.oy) * flip;
+      st.hy[0] = by + sa * c.ox + ca * c.oy;
+    } else if (c.off === 3) {
+      st.hx[0] = R.sx[0] + c.ox; st.hy[0] = R.sy[0] + c.oy;
+    }
+    st.hands[0] = st.hands[1] = c.hands;
+    Art.rig.limbs(R, spec, st);
+
+    // Hand positions in the weapon frame, for drawWeapon.
+    H.mwx = flip * R.arm[1].ex; H.mwy = R.arm[1].ey;
+    let dx = H.mwx - H.gx, dy = H.mwy - H.gy;
+    H.mx = dx * ca + dy * sa; H.my = -dx * sa + dy * ca;
+    dx = flip * R.arm[0].ex - H.gx; dy = R.arm[0].ey - H.gy;
+    H.ox = dx * ca + dy * sa; H.oy = -dx * sa + dy * ca;
+    H.tilt = k.tilt;
+    H.fire = k.fire;
+    H.mainOver = c.mainOver;
+    H.glow = k.charge >= 1 && !k.block;
+    H.riposte = k.riposte;
 
     ctx.save();
     ctx.translate(x, y);
-
-    // Legs first, behind the torso.
-    const legCol = '#4a4038';
-    Art.limb(ctx, -b.w * 0.22, b.h * 0.42, -b.w * 0.28 + stride * 4, b.h * 0.72 + Math.abs(stride) * 2, 4.4, legCol);
-    Art.limb(ctx, b.w * 0.22, b.h * 0.42, b.w * 0.28 - stride * 4, b.h * 0.72 - Math.abs(stride) * 2, 4.4, legCol);
-
     ctx.scale(flip, 1);
-    ctx.rotate(-(swingLean + braceLean) * 0.6);
+    Art.rig.draw(ctx, R, spec, st, P.torso, p, b);
+    ctx.restore();
+  },
 
+  // Torso, mantle, head and helm, in the rig's leaning upper-body frame.
+  torso(ctx, p, b) {
+    const time = Art.player._time;
     // Robe flares for casters; plate squares off for the Tanker.
     ctx.fillStyle = p.hurtFlash > 0 ? '#ffffff' : '#d8d2c4';
     if (b.robe) {
@@ -1008,7 +1463,7 @@ Art.player = {
     }
 
     // Head, then the helm or hood over it.
-    ctx.fillStyle = p.hurtFlash > 0 ? '#ffffff' : '#f0e6d2';
+    ctx.fillStyle = p.hurtFlash > 0 ? '#ffffff' : Art.player.SKIN;
     ctx.beginPath(); ctx.arc(0, -b.h * 0.62, b.headR, 0, Math.PI * 2); ctx.fill();
     if (b.helm === 'hood') {
       ctx.fillStyle = p.cls.torso;
@@ -1019,7 +1474,7 @@ Art.player = {
       // Wrapped head, a slit for the eyes, and the tails of the knot.
       ctx.fillStyle = p.cls.torso;
       ctx.beginPath(); ctx.arc(0, -b.h * 0.64, b.headR + 1, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#f0e6d2';
+      ctx.fillStyle = Art.player.SKIN;
       ctx.fillRect(-b.headR * 0.2, -b.h * 0.7, b.headR * 1.1, 2.4);
       ctx.strokeStyle = p.cls.color;
       ctx.lineWidth = 1.6;
@@ -1039,9 +1494,35 @@ Art.player = {
       ctx.fillStyle = p.cls.color;
       ctx.fillRect(-b.headR, -b.h * 0.72, b.headR * 2, 2.4);
     }
+  },
 
+  /* Drawn after the weapon: the main hand closed over the grip, the glow of
+     a full charge, and the glint of a successful parry's riposte. */
+  drawHands(ctx, p, x, y, time) {
+    const H = Art.player.hands;
+    if (!H.mainOver && !H.glow && H.riposte < 0) return;
+    const b = Art.player.build[p.classId] || Art.player.build.melee;
+    const spec = Art.player.specFor(p, b);
+    const hx = x + H.mwx, hy = y + H.mwy;
+    const a0 = ctx.globalAlpha;   // keep the i-frame blink and the Ninja's hiding
+    ctx.save();
+    if (H.mainOver) {
+      ctx.fillStyle = p.hurtFlash > 0 ? '#ffffff' : spec.colHand;
+      ctx.beginPath(); ctx.arc(hx, hy, spec.handR, 0, Math.PI * 2); ctx.fill();
+    }
+    if (H.glow) {
+      ctx.globalAlpha = a0 * (0.45 + Math.sin(time * 30) * 0.2);
+      ctx.fillStyle = p.cls.color;
+      ctx.shadowBlur = 14; ctx.shadowColor = p.cls.color;
+      ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    if (H.riposte >= 0) {
+      ctx.globalAlpha = a0 * (1 - H.riposte);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowBlur = 12; ctx.shadowColor = '#8fd4ff';
+      Art.star(ctx, x + H.gx + Math.cos(p.aim) * 10, y + H.gy + Math.sin(p.aim) * 10, 4 + 7 * H.riposte);
+    }
     ctx.restore();
-    void time;
   },
 
   /* Update 5.0: the Ninja's Blitz trail. Each afterimage is an outline of
