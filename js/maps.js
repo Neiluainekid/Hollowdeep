@@ -33,6 +33,10 @@ const MAPS = [
     gateLine: 'The Bloom That Watches. Press E when you are ready.',
     intro: 'Tripolisis — Dungeon of Chaos',
     music: 'tripolisis',
+    /* Update 5.0: who can be found caged here — the two every stage has,
+       then this stage's own. At most Maps.CAGE_LIMIT of them are caged in
+       any one run (John Space stands free and is not counted). */
+    companions: ['disgraced', 'switcher', 'ossian', 'gravekeeper', 'fen', 'mossling'],
     regions: [
       { name: 'Entry Halls', floor: '#4c4657', wall: '#15121b', accent: '#665c73' },
       { name: 'Weeping Cisterns', floor: '#3a525d', wall: '#0f181d', accent: '#4f6f7d' },
@@ -77,6 +81,7 @@ const MAPS = [
     purpleFinal: { type: 'luminescence', name: 'Divine Luminescence of Death', hp: 300000 },
     gateLine: 'The Predicament King waits. Press E when you are ready.',
     intro: 'Sarapolis — Dungeon of Devastation',
+    companions: ['disgraced', 'switcher', 'emberknight', 'glasssaint', 'slaggolem', 'verdigris', 'shardwing'],
     regions: [
       { name: 'The Cinder Gate', floor: '#584038', wall: '#1c1210', accent: '#78503f' },
       { name: 'Shattered Aqueducts', floor: '#4a4f52', wall: '#15181a', accent: '#697174' },
@@ -129,6 +134,7 @@ const MAPS = [
     ],
     gateLine: 'The command bunker. The Colonel is still giving orders. Press E when you are ready.',
     intro: 'Day-ZEE — The Fallen Base',
+    companions: ['disgraced', 'switcher', 'medic', 'sergeant', 'dunn', 'hazel', 'dockhand'],
     music: 'dayzee',
     regions: [
       { name: 'Checkpoint Alpha', floor: '#55554d', wall: '#2b2a24', accent: '#7c786a' },
@@ -153,6 +159,8 @@ const MAPS = [
    save format, the HUD and the run sequencer all say "map 1" / "map 2". */
 const Maps = {
   FIRST: Seq.FIRST,
+  // Update 5.0: never more caged companions than this on one map.
+  CAGE_LIMIT: 5,
   get LAST() { return Seq.last(MAPS); },
   count() { return MAPS.length; },
 

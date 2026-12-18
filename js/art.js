@@ -2082,6 +2082,17 @@ Art.ally = {
     glasssaint: { weapon: 'fists', halo: true, arm: '#cfe8ff' },
     medic: { weapon: 'pistol', cross: true, band: '#d42a2a' },
     sergeant: { weapon: 'rifle', helmet: '#4a5a2a' },
+    // Update 5.0: the ten new companions.
+    ossian: { weapon: 'blade', blade: '#e6dcc0', glow: '#fff4d8', pauldrons: '#bfb294', arm: '#8a7f68', hood: '#5c5242' },
+    gravekeeper: { weapon: 'staff', staff: '#6b5a48', head: '#9aa0a8', spade: true, hood: '#2c3a2a' },
+    fen: { weapon: 'bow', bow: '#5a4a32', band: '#2e6a66' },
+    mossling: { weapon: 'fists', cap: '#b6d86a', spots: '#f4f0c8' },
+    slaggolem: { weapon: 'fists', arm: '#5a3828', cracks: '#ff8a3c', pauldrons: '#2a1a12' },
+    verdigris: { weapon: 'staff', staff: '#3a6a5a', head: '#9ff0d4', orb: true, hood: '#1e4a3c' },
+    shardwing: { weapon: 'blade', blade: '#e4dcff', glow: '#c8b4ff', crest: '#c8b4ff' },
+    dunn: { weapon: 'pistol', helmet: '#ffc94a', band: '#4a3a14' },
+    hazel: { weapon: 'rifle', mask: '#3c4a1a', tank: '#e8f06a' },
+    dockhand: { weapon: 'blade', blade: '#8a96a4', glow: '#5a6a7c', anchor: true, band: '#b03a2f' },
   },
 
   figure(ctx, e, s, look, cursed) {
@@ -2123,6 +2134,17 @@ Art.ally = {
       } else {
         F.hold(1, R.sx[1] + ax * R.reach * (0.92 - 0.15 * kick), R.sy[1] + ay * R.reach - kick * r * 0.15);
       }
+    } else if (w === 'staff') {
+      // A long haft in both hands, planted; raised high on the skill, jabbed on a strike.
+      const up = e.skillK > 0 && !cursed ? e.skillK : 0;
+      const kk = k > 0 ? k : 0;
+      F.hold(1, r * 0.7 + kk * R.reach * 0.4, -r * 0.1 - up * r * 0.9);
+      F.hold(0, r * 0.25, r * 0.15 - up * r * 0.5);
+    } else if (w === 'bow') {
+      // Bow arm out at the aim, the draw hand pulled back and let go.
+      const kk = k > 0 && !cursed ? k : 0;
+      F.hold(1, R.sx[1] + ax * R.reach * 0.95, R.sy[1] + ay * R.reach);
+      F.hold(0, R.sx[1] + ax * R.reach * (0.25 + 0.5 * kk), R.sy[1] + ay * R.reach * 0.3);
     } else if (w === 'rifle') {
       const kick = k > 0 && !cursed ? k : 0;
       F.hold(1, r * 0.1 - kick * r * 0.12, -r * 0.2);
@@ -2146,9 +2168,16 @@ Art.ally = {
       ctx.save();
       ctx.translate(L.ex, L.ey);
       ctx.rotate(Art.ally.bladeAng);
-      ctx.shadowBlur = 14; ctx.shadowColor = cursed ? '#ff3b1f' : '#ff8a3c';
-      ctx.fillStyle = cursed ? '#ff5a3c' : '#ffb347';
+      ctx.shadowBlur = 14; ctx.shadowColor = cursed ? '#ff3b1f' : look.glow || '#ff8a3c';
+      ctx.fillStyle = cursed ? '#ff5a3c' : look.blade || '#ffb347';
       ctx.fillRect(2, -2, r * 1.85, 4);
+      if (look.anchor) {
+        // Lou's anchor: a crossbar and two flukes at the end of the shank.
+        ctx.fillRect(r * 1.55, -r * 0.45, 3.5, r * 0.9);
+        ctx.beginPath();
+        ctx.arc(r * 1.85, 0, r * 0.5, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.lineWidth = 3; ctx.strokeStyle = ctx.fillStyle; ctx.stroke();
+      }
       ctx.fillStyle = '#5a4030';
       ctx.fillRect(-2, -3.5, 4, 7);
       ctx.restore();
@@ -2160,8 +2189,43 @@ Art.ally = {
       ctx.fillStyle = '#2a2a2e'; ctx.fillRect(0, -2, r * 0.75, 3.4);
       ctx.restore();
       F.fist(ctx, 1, Art.ally.SKIN);
+    } else if (w === 'staff') {
+      // The haft through both fists, and its head: a spade or an orb.
+      const H = R.arm[0];
+      const a = Math.atan2(L.ey - H.ey, L.ex - H.ex);
+      ctx.save();
+      ctx.translate(H.ex, H.ey);
+      ctx.rotate(a);
+      ctx.fillStyle = look.staff || '#6b5a48';
+      ctx.fillRect(-r * 0.7, -1.6, r * 2.3, 3.2);
+      ctx.translate(r * 1.6, 0);
+      if (look.spade) {
+        ctx.fillStyle = look.head || '#9aa0a8';
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.32); ctx.lineTo(r * 0.5, -r * 0.26); ctx.lineTo(r * 0.62, 0);
+        ctx.lineTo(r * 0.5, r * 0.26); ctx.lineTo(0, r * 0.32); ctx.closePath(); ctx.fill();
+      } else {
+        ctx.shadowBlur = 12; ctx.shadowColor = look.head || '#ffffff';
+        ctx.fillStyle = look.head || '#ffffff';
+        ctx.beginPath(); ctx.arc(r * 0.18, 0, r * (0.24 + 0.1 * (e.skillK || 0)), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      F.fist(ctx, 1, Art.ally.SKIN);
+    } else if (w === 'bow') {
+      const H = R.arm[1];
+      ctx.save();
+      ctx.translate(H.ex, H.ey);
+      ctx.rotate(Math.atan2(ay, ax));
+      ctx.strokeStyle = look.bow || '#5a4a32'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(-r * 0.25, 0, r * 0.85, -1.1, 1.1); ctx.stroke();
+      ctx.strokeStyle = 'rgba(240,236,220,.7)'; ctx.lineWidth = 1;
+      const pull = k > 0 && !cursed ? (1 - k) * r * 0.45 : r * 0.1;
+      const ex = -r * 0.25 + Math.cos(1.1) * r * 0.85, ey = Math.sin(1.1) * r * 0.85;
+      ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(ex - pull, 0); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.restore();
+      F.fist(ctx, 1, Art.ally.SKIN);
     } else if (w === 'rifle') {
-      ctx.fillStyle = '#2a2a2e';
+      ctx.fillStyle = look.tank && !cursed ? '#5a5a52' : '#2a2a2e';
       const kick = k > 0 && !cursed ? k * r * 0.12 : 0;
       ctx.fillRect(-r * 0.15 - kick, -r * 0.34, r * 1.65, r * 0.16);
       ctx.fillStyle = '#4a3a24';
@@ -2200,6 +2264,17 @@ Art.ally = {
     ctx.shadowBlur = 0;
     Art.blob(ctx, 0, -r * 1.32, r * 0.52, r * 0.52, s.body);
     const top = -r * 1.32;
+    if (o.cracks && !cursed) {
+      // Rusk: slag glowing through the cracks.
+      ctx.strokeStyle = o.cracks; ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.7 + Math.sin(s.time * 4) * 0.25;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.4, -r * 0.6); ctx.lineTo(-r * 0.1, -r * 0.2); ctx.lineTo(-r * 0.3, r * 0.3);
+      ctx.moveTo(r * 0.35, -r * 0.7); ctx.lineTo(r * 0.15, -r * 0.1); ctx.lineTo(r * 0.4, r * 0.25);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (o.tank) { ctx.fillStyle = o.tank; ctx.fillRect(-r * 0.78, -r * 0.8, r * 0.3, r * 0.95); }
     if (o.pauldrons) { ctx.fillStyle = o.pauldrons; ctx.fillRect(-r * 0.68, -r * 0.92, r * 1.36, r * 0.42); }
     if (o.cross) {
       ctx.fillStyle = '#d42a2a';
@@ -2210,11 +2285,41 @@ Art.ally = {
       ctx.fillStyle = o.helmet;
       ctx.beginPath(); ctx.arc(0, top - r * 0.05, r * 0.62, Math.PI, 0); ctx.fill();
     }
+    if (o.hood) {
+      ctx.fillStyle = o.hood;
+      ctx.beginPath(); ctx.arc(0, top - r * 0.02, r * 0.64, Math.PI * 1.05, -Math.PI * 0.05); ctx.fill();
+      ctx.fillRect(-r * 0.64, top - r * 0.05, r * 0.16, r * 0.55);
+    }
+    if (o.cap) {
+      // Pip's mushroom cap, spotted.
+      ctx.fillStyle = o.cap;
+      ctx.beginPath(); ctx.ellipse(0, top - r * 0.25, r * 0.95, r * 0.5, 0, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = o.spots || '#ffffff';
+      for (const [sx, sy] of [[-0.45, -0.45], [0.1, -0.6], [0.5, -0.4]]) {
+        ctx.beginPath(); ctx.arc(r * sx, top + r * sy, r * 0.11, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (o.crest) {
+      ctx.fillStyle = o.crest;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, top - r * 0.45); ctx.lineTo(-r * 0.55, top - r * 1.05); ctx.lineTo(r * 0.05, top - r * 0.5);
+      ctx.moveTo(r * 0.05, top - r * 0.5); ctx.lineTo(r * 0.1, top - r * 1.15); ctx.lineTo(r * 0.35, top - r * 0.45);
+      ctx.fill();
+    }
     if (o.halo) {
       ctx.globalAlpha = 0.5 + Math.sin(s.time * 3) * 0.2 + (e.skillK > 0 ? 0.4 * e.skillK : 0);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.ellipse(0, top - r * 0.62, r * 0.6, r * 0.2, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+    if (o.mask) {
+      // Officer Kyte's respirator: a dark snout and two lenses.
+      ctx.fillStyle = o.mask;
+      ctx.fillRect(r * 0.05, top + r * 0.05, r * 0.42, r * 0.3);
+      ctx.fillStyle = cursed ? '#ff3b1f' : '#cfe8ff';
+      ctx.fillRect(r * 0.0, top - r * 0.14, 3, 3);
+      ctx.fillRect(r * 0.3, top - r * 0.14, 3, 3);
+      return;
     }
     ctx.fillStyle = cursed ? '#ff3b1f' : 'rgba(20,16,24,.85)';
     ctx.fillRect(r * 0.0, top - r * 0.08, 2.3, 2.3);

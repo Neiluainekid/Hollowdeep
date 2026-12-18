@@ -40,9 +40,12 @@ class Room {
 }
 
 class Dungeon {
-  constructor(seed, map = MAPS[0]) {
+  /* `opts.legacyCages`: rebuild a save made before Update 5.0 exactly as it
+     was made, every cage it had still standing (see placeStageCages). */
+  constructor(seed, map = MAPS[0], opts = {}) {
     this.seed = seed;
     this.map = map;
+    this.legacyCages = !!opts.legacyCages;
     this.regions = map.regions;
     this.rng = U.rng(seed);
     this.w = map.w;
@@ -386,8 +389,7 @@ class Dungeon {
   }
 
   // A random walkable tile inside a room, kept clear of the exact centre.
-  spotIn(room, minFromCenter = 0) {
-    const r = this.rng;
+  spotIn(room, minFromCenter = 0, r = this.rng) {
     for (let i = 0; i < 80; i++) {
       const tx = room.x + r.int(1, Math.max(2, room.w - 1));
       const ty = room.y + r.int(1, Math.max(2, room.h - 1));
@@ -445,6 +447,7 @@ class Dungeon {
     this.placeMerchants();
     this.placeLateProps();
     this.placePurpleShrines();
+    this.placeStageCages();
     this.buildArena();
   }
 
@@ -473,6 +476,62 @@ class Dungeon {
         type: 'purpleshrine', ...spot, room, used: false, active: false, index: i,
         minibossType: Shrines.rollMiniboss(r, this.map.number),
       });
+    }
+  }
+
+  /* Update 5.0: the map's companion pool (MAPS[].companions) and the cage
+     limit. Everything above still runs exactly as it always did — the two
+     every-stage cages and the 4.0 stage cages included — so the main seeded
+     stream and every older prop's index are untouched. Then, on its own
+     seeded stream, appended after everything else:
+
+       new run      LIMIT of the pool are drawn. An older cage whose
+                    companion was not drawn is taken out; the rest are
+                    caged in free rooms at the end of the list.
+       legacy save  (made before 5.0, opts.legacyCages) every cage it had
+                    stays, at its index, and the pool tops it up to LIMIT
+                    with cages appended after everything else.
+
+     A new run's save says so (Game.captureSave: world.cageLimit), so it is
+     rebuilt the same way; a save without the mark is a legacy one. */
+  placeStageCages() {
+    const r = U.rng((this.seed ^ 0xca9e5) >>> 0);
+    const limit = Maps.CAGE_LIMIT;
+    const pool = (this.map.companions || []).filter(kind => COMPANIONS[kind]);
+    const caged = () => this.props.filter(p => p.type === 'cage');
+    // n of the list, drawn without repeats on this stream.
+    const draw = (list, n) => {
+      const bag = list.slice(), out = [];
+      while (out.length < n && bag.length) out.push(bag.splice(r.int(0, bag.length), 1)[0]);
+      return out;
+    };
+
+    let wanted;
+    if (this.legacyCages) {
+      const have = caged().map(p => p.npc);
+      const rest = pool.filter(kind => !have.includes(kind));
+      wanted = have.concat(draw(rest, limit - have.length));
+    } else {
+      wanted = draw(pool, limit);
+      for (const p of caged()) {
+        if (!wanted.includes(p.npc)) p.room.hasCage = false;
+      }
+      this.props = this.props.filter(p => p.type !== 'cage' || wanted.includes(p.npc));
+    }
+
+    const have = caged().map(p => p.npc);
+    const free = this.rooms.filter(room => room.kind !== 'start' && room.kind !== 'boss' && !room.arena
+      && !room.hasRedShrine && !room.hasShrine2 && !room.hasCage && !room.hasMerchant && !room.hasPurpleShrine);
+    for (const kind of wanted) {
+      if (have.includes(kind)) continue;
+      // Past the entrance halls: you walk a little way for each of them.
+      const past = free.filter(room => room.tier >= 1);
+      const from = past.length ? past : free;
+      if (!from.length) break;
+      const room = from[r.int(0, from.length)];
+      free.splice(free.indexOf(room), 1);
+      room.hasCage = true;
+      this.props.push({ type: 'cage', ...this.spotIn(room, 1, r), room, used: false, npc: kind });
     }
   }
 

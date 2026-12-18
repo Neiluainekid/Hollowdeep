@@ -23,7 +23,9 @@
    Update 5.0: enemies now go for them too. At 0 HP a companion is downed,
    not gone — hold Space beside the body to revive it (see DOWNED). They
    dodge telegraphed blows (DODGE), pick their fights and their footing
-   better (TACTICS), and wear a Modifier like yours. */
+   better (TACTICS), and wear a Modifier like yours. And ten more: four in
+   Tripolisis, three in Sarapolis, three in Day-ZEE (each map's list is in
+   js/maps.js), with no more than five caged on any one map. */
 'use strict';
 
 /* ------------------------------------------------------------------ */
@@ -236,6 +238,136 @@ const COMPANIONS = {
     skill: { id: 'airstrike', name: 'Airstrike', cd: 13, desc: 'Calls the last working radio on the base: artillery on the enemy.' },
     blurb: 'Last man standing in his unit. Intends to stay that way.',
   },
+
+  /* Update 5.0: ten more. Which stage cages them is the map's own
+     `companions` list in js/maps.js (they carry no `maps` key: that key
+     drives the 4.0 placement only, which old saves still depend on). */
+
+  /* ---------------- Update 5.0: Tripolisis ---------------- */
+  ossian: {
+    id: 'ossian',
+    glyph: 'O',
+    name: 'Brother Ossian',
+    hp: 340, speed: 128, radius: 15,
+    damage: 17, hitCd: 1.05, reach: 54, arc: 1.8,
+    color: '#e6dcc0', dark: '#4e4636',
+    skillPose: true,
+    // Bone Bulwark: everything near turns on him, and he takes far less.
+    bulwark: { time: 5, guard: 0.6, range: 240 },
+    skill: { id: 'boneBulwark', name: 'Bone Bulwark', cd: 12, desc: 'Raises a wall of bone: everything nearby turns on him, and he takes 60% less for 5s.' },
+    blurb: 'Kept the Ossuary for forty years. Every bone in it knows his name.',
+  },
+  gravekeeper: {
+    id: 'gravekeeper',
+    glyph: 'K',
+    name: 'The Grave-Keeper',
+    hp: 170, speed: 140, radius: 12,
+    damage: 13, hitCd: 1.0, reach: 56, arc: 1.7,
+    color: '#a8d0a0', dark: '#2c3a2a',
+    skillPose: true,
+    raise: { count: 2, type: 'thrall' },
+    skill: { id: 'raiseDead', name: 'Raise the Ossuary', cd: 15, desc: 'Digs up two Thralls that fight beside him for 15s.' },
+    blurb: 'Buries them. Digs them back up when they are needed.',
+  },
+  fen: {
+    id: 'fen',
+    glyph: 'F',
+    name: 'Fen of the Cisterns',
+    hp: 150, speed: 150, radius: 12,
+    damage: 10, hitCd: 0.9, reach: 44, arc: 1.6,
+    color: '#7fd0c8', dark: '#1e3e44',
+    ranged: { range: 400, cd: 0.75, speed: 760, damage: 15, color: '#d8f4ee' },
+    volley: { arrows: 7, spread: 0.9, damage: 22 },
+    skill: { id: 'barbedVolley', name: 'Barbed Volley', cd: 10, desc: 'A fan of seven arrows that go straight through everything in a line.' },
+    blurb: 'Hunted eels in the Weeping Cisterns. The eels grew. So did her bow.',
+  },
+  mossling: {
+    id: 'mossling',
+    glyph: 'P',
+    name: 'Pip the Mossling',
+    hp: 140, speed: 156, radius: 10,
+    damage: 9, hitCd: 0.7, reach: 40, arc: 1.6,
+    color: '#b6d86a', dark: '#3e5222',
+    spores: { radius: 130, confuse: 3, poison: 5 },
+    skill: { id: 'sporeBloom', name: 'Spore Bloom', cd: 12, desc: 'A burst of spores: everything caught is poisoned and fights its own side for 3s.' },
+    blurb: 'Grew up in the Fungal Deeps. Smells faintly of bread.',
+  },
+
+  /* ---------------- Update 5.0: Sarapolis ---------------- */
+  slaggolem: {
+    id: 'slaggolem',
+    glyph: 'R',
+    name: 'Rusk, the Slag Golem',
+    hp: 380, speed: 122, radius: 16,
+    damage: 30, hitCd: 1.25, reach: 58, arc: 1.9,
+    color: '#e0703a', dark: '#3a2418',
+    charge: { speed: 620, time: 0.55, width: 34, slam: 110 },
+    skill: { id: 'moltenCharge', name: 'Molten Charge', cd: 10, desc: 'Charges through everything in his way and slams the floor where he stops.' },
+    blurb: 'Poured in the Slagworks, left to cool. He never did.',
+  },
+  verdigris: {
+    id: 'verdigris',
+    glyph: 'V',
+    name: 'Sister Verdigris',
+    hp: 160, speed: 146, radius: 12,
+    damage: 10, hitCd: 0.8, reach: 44, arc: 1.6,
+    color: '#6fd6b0', dark: '#1e4a3c',
+    skillPose: true,
+    ranged: { range: 360, cd: 0.7, speed: 600, damage: 11, color: '#9ff0d4', effect: 'frost' },
+    spring: { time: 6, radius: 120, heal: 12 },   // heal: per second
+    skill: { id: 'wellspring', name: 'Wellspring', cd: 16, support: true, desc: 'Opens a spring at your feet that heals you and the others standing in it for 6s.' },
+    blurb: 'Tended the last clean aqueduct in Sarapolis. Brought some of it with her.',
+  },
+  shardwing: {
+    id: 'shardwing',
+    glyph: 'W',
+    name: 'Shardwing',
+    hp: 130, speed: 178, radius: 11,
+    damage: 15, hitCd: 0.5, reach: 46, arc: 1.5,
+    color: '#c8b4ff', dark: '#352a5c',
+    steps: { count: 3, range: 300, damage: 45, gap: 0.16 },
+    skill: { id: 'shatterstep', name: 'Shatterstep', cd: 8, desc: 'Blinks between up to three enemies, cutting each — hardest into the wounded.' },
+    blurb: 'Flew out of the Glass Waste. Does not land for long.',
+  },
+
+  /* ---------------- Update 5.0: Day-ZEE ---------------- */
+  dunn: {
+    id: 'dunn',
+    glyph: 'N',
+    name: 'Cpl. Dunn',
+    hp: 200, speed: 144, radius: 12,
+    damage: 12, hitCd: 0.8, reach: 44, arc: 1.6,
+    color: '#ffc94a', dark: '#4a3a14',
+    skillPose: true,
+    ranged: { range: 320, cd: 0.45, speed: 680, damage: 8, color: '#ffe9a8' },
+    sentry: { time: 12, range: 380, cd: 0.28, damage: 9, speed: 720 },
+    skill: { id: 'sentryDrop', name: 'Sentry Drop', cd: 16, desc: 'Sets down an automatic sentry gun that fires at anything near it for 12s.' },
+    blurb: 'Motor Pool engineer. Fixed everything on the base except the ending.',
+  },
+  hazel: {
+    id: 'hazel',
+    glyph: 'Q',
+    name: 'Officer Kyte',
+    hp: 180, speed: 146, radius: 12,
+    damage: 10, hitCd: 0.8, reach: 44, arc: 1.6,
+    color: '#e8f06a', dark: '#3c4a1a',
+    skillPose: true,
+    ranged: { range: 300, cd: 0.5, speed: 560, damage: 9, color: '#f4f8d0', effect: 'frost' },
+    foam: { radius: 120, root: 2.5, chill: 4, damage: 30 },
+    skill: { id: 'quarantineFoam', name: 'Quarantine Foam', cd: 12, desc: 'A foam canister on the enemy: everything caught is stuck fast and slowed.' },
+    blurb: 'Ran the Quarantine Zone. Still enforcing it.',
+  },
+  dockhand: {
+    id: 'dockhand',
+    glyph: 'L',
+    name: 'Dockhand Lou',
+    hp: 360, speed: 130, radius: 15,
+    damage: 26, hitCd: 1.15, reach: 58, arc: 1.9,
+    color: '#7fa6c8', dark: '#22324a',
+    hook: { range: 380, min: 110, stun: 1.2, damage: 35 },
+    skill: { id: 'anchorHook', name: 'Anchor Hook', cd: 9, desc: 'Hurls his anchor at an enemy and drags it to him, stunned — usually the one on you.' },
+    blurb: 'Worked the Dry Dock. Still has the anchor. Still has the arm for it.',
+  },
 };
 
 function companionXpNeeded(level) { return Math.round(40 + Math.pow(level, 1.5) * 30); }
@@ -308,6 +440,13 @@ class Companion {
     this.orbit = U.chance(0.5) ? 1 : -1;
     this.orbitT = U.rand(...TACTICS.ORBIT_FLIP);
     this._foe = null;
+    // Update 5.0: the ten new kits.
+    this.guardT = 0;         // Bone Bulwark: taking less, drawing everything
+    this.charge = null;      // Molten Charge in progress
+    this.steps = null;       // Shatterstep in progress
+    this.sentry = null;      // Cpl. Dunn's gun on the floor
+    this.spring = null;      // Sister Verdigris's healing spring
+    this.hookFx = null;      // Dockhand Lou's chain, for a moment
   }
 
   // Standing, with you, and in the fight — not downed, not gone.
@@ -338,6 +477,10 @@ class Companion {
   get dmgMul() { return (1 + (this.level - 1) * 0.12) * (1 + this.gearDmg); }
   get reach() { return this.def.reach * this.reachMul; }
   get speed() { return this.def.speed * (1 + this.gearSpeed); }
+  // What the Grave-Keeper's Thralls hit with (Minion reads owner.minionPower).
+  get minionPower() { return this.dmgMul; }
+  // Enemies within this of a taunting companion turn on it (Enemy.pickFocus).
+  get tauntRange() { return this.guardT > 0 ? this.def.bulwark.range : 0; }
 
   heal(n) {
     if (this.downed) return 0;   // a body needs reviving, not a bandage
@@ -372,6 +515,7 @@ class Companion {
       game.fx.text(this.x, this.y - 30, 'DODGE', '#d8d2c4', 12);
       return 'dodge';
     }
+    if (this.guardT > 0) amount *= 1 - this.def.bulwark.guard;
     this.hp -= amount * (1 - U.clamp(this.gearDef, 0, 0.6));
     this.flash = 0.15;
     game.fx.spark(this.x, this.y, {
@@ -404,6 +548,8 @@ class Companion {
     this.reviveT = 0;
     this.vx = this.vy = 0;
     this.flurry = this.punch = this.combo = this.well = this.leap = null;
+    this.charge = this.steps = null;
+    this.guardT = 0;
     this.hop = 0; this.uppercut = 0;
     this.swing = 0; this.clap = 0;
     this.dodgeT = 0; this.iframe = 0;
@@ -465,6 +611,8 @@ class Companion {
 
   update(dt, game) {
     if (this.dead) return;
+    // A sentry or a spring already set down keeps working, whatever happens to its owner.
+    this.updateDeployables(dt, game);
     if (this.downed) {
       // A body: it only breathes. Reviving it is Game.updateRevive's job.
       this.flash = Math.max(0, this.flash - dt);
@@ -480,6 +628,8 @@ class Companion {
     this.flash = Math.max(0, this.flash - dt);
     this.swing = Math.max(0, this.swing - dt);
     this.clap = Math.max(0, this.clap - dt);
+    this.guardT = Math.max(0, this.guardT - dt);
+    if (this.hookFx) { this.hookFx.t -= dt; if (this.hookFx.t <= 0) this.hookFx = null; }
     this.bob += dt * 6;
     if (this.gearRegen > 0) this.heal(this.gearRegen * dt);
     this.updateBarks(dt, game);
@@ -492,6 +642,8 @@ class Companion {
     if (this.combo) { this.updateCombo(dt, game); return; }
     if (this.well) { this.updateWell(dt, game); return; }
     if (this.leap) { this.updateLeap(dt, game); return; }
+    if (this.charge) { this.updateCharge(dt, game); return; }
+    if (this.steps) { this.updateSteps(dt, game); return; }
     if (this.dodgeT > 0) { this.updateDodge(dt, game); return; }
     if (this.tryDodge(game)) return;
 
@@ -710,6 +862,7 @@ class Companion {
         vx: Math.cos(a) * rg.speed, vy: Math.sin(a) * rg.speed,
         damage: rg.damage * this.dmgMul, life: 1.1, radius: 4,
         color: rg.color, owner: 'player', knock: 60, creditTo: this,
+        effect: rg.effect, pierce: !!rg.pierce,
       }));
     }
     this.swing = 0.12;
@@ -738,6 +891,15 @@ class Companion {
       game.fx.ring(p.x, p.y, 30, '#cfe8ff', 26);
       game.fx.text(this.x, this.y - 34, 'MIRROR WARD', '#cfe8ff', 14);
       game.audio.ward();
+    } else if (s.id === 'wellspring') {
+      // Sister Verdigris: a spring at your feet, when someone needs it.
+      const hurt = p.hp < p.maxHp * 0.75 || game.companions.some(c => c.active && c.hp < c.maxHp * 0.6);
+      if (!hurt || U.dist(this.x, this.y, p.x, p.y) > 420) return;
+      const sp = this.def.spring;
+      this.spring = { x: p.x, y: p.y, t: sp.time, tick: 0 };
+      game.fx.ring(p.x, p.y, sp.radius * 0.6, this.def.color, 30);
+      game.fx.text(this.x, this.y - 34, 'WELLSPRING', this.def.color, 14);
+      game.audio.blip(740, 0.18, 0.08, 'sine');
     }
     this.say('skill', game, 0.35);
     this.skillCd = s.cd * this.skillCdMul;
@@ -801,9 +963,299 @@ class Companion {
       }
       game.fx.text(this.x, this.y - 34, 'AIRSTRIKE INBOUND', '#ffd27a', 15);
       game.audio.missile();
+    } else if (!this.useNewSkill(game, foe, s, lv, sm)) {
+      this.skillCd = 0.4;   // not now: look again in a moment, not every frame
+      return;
     }
     this.say('skill', game, 0.3);
     this.skillCd = s.cd * this.skillCdMul;
+  }
+
+  /* Update 5.0: the ten new kits. True if the skill went off; false leaves
+     it ready for a better moment (nothing in reach, nothing in sight). */
+  useNewSkill(game, foe, s, lv, sm) {
+    const d = U.dist(this.x, this.y, foe.x, foe.y);
+    const ang = U.angle(this.x, this.y, foe.x, foe.y);
+    const sight = game.dungeon.lineOfSight(this.x, this.y, foe.x, foe.y);
+    if (s.id === 'boneBulwark') {
+      // Brother Ossian: worth it once something is close to him or to you.
+      const near = game.enemyHash.query(this.x, this.y, this.def.bulwark.range, this._q).filter(e => e.targetable).length;
+      if (near < 1 || d > 200) return false;
+      this.guardT = this.def.bulwark.time;
+      for (const e of game.enemyHash.query(this.x, this.y, 110, this._q)) {
+        if (!e.targetable || U.dist(this.x, this.y, e.x, e.y) > 90 + e.radius) continue;
+        this.strike(game, e, (20 + lv * 3) * sm, 260);
+      }
+      this.clap = 0.5;
+      game.fx.ring(this.x, this.y, 50, this.def.color, 30);
+      game.fx.spark(this.x, this.y, { count: 24, color: [this.def.color, '#ffffff'], speedMax: 220, lifeMax: 0.6 });
+      game.fx.text(this.x, this.y - 34, 'BONE BULWARK', this.def.color, 15);
+      game.fx.addShake(5);
+      game.audio.impact(true);
+    } else if (s.id === 'raiseDead') {
+      // The Grave-Keeper: two Thralls out of the floor beside him.
+      const rz = this.def.raise;
+      for (let i = 0; i < rz.count; i++) {
+        const a = ang + (i - (rz.count - 1) / 2) * 1.2;
+        const spot = game.safeSpawnNear(this.x, this.y, 34, a, 9);
+        const m = new Minion(rz.type, spot.x, spot.y, this);
+        game.minions.push(m);
+        game.fx.ring(m.x, m.y, 20, this.def.color, 16);
+        game.fx.spark(m.x, m.y, { count: 12, color: [this.def.color, '#5c6b52'], speedMax: 150, lifeMax: 0.5, gravity: -200 });
+      }
+      game.fx.text(this.x, this.y - 34, 'RAISE THE OSSUARY', this.def.color, 14);
+      game.audio.summon();
+    } else if (s.id === 'barbedVolley') {
+      // Fen: seven arrows in a fan, every one of them through the line.
+      if (!sight || d > this.def.ranged.range) return false;
+      const v = this.def.volley;
+      for (let i = 0; i < v.arrows; i++) {
+        const a = ang + (i / (v.arrows - 1) - 0.5) * v.spread;
+        game.projectiles.push(new Projectile({
+          x: this.x + Math.cos(a) * 14, y: this.y + Math.sin(a) * 14,
+          vx: Math.cos(a) * this.def.ranged.speed, vy: Math.sin(a) * this.def.ranged.speed,
+          damage: (v.damage + lv * 3) * sm, life: 0.8, radius: 4, pierce: true,
+          color: this.def.color, owner: 'player', knock: 120, creditTo: this,
+        }));
+      }
+      this.swing = 0.2; this.swingAngle = ang;
+      game.fx.text(this.x, this.y - 34, 'BARBED VOLLEY', this.def.color, 14);
+      game.audio.gunshot();
+    } else if (s.id === 'sporeBloom') {
+      // Pip: a puff of spores around whatever he is on.
+      if (d > 160) return false;
+      const sp = this.def.spores;
+      for (const e of game.enemyHash.query(foe.x, foe.y, sp.radius + 30, this._q)) {
+        if (!e.targetable || U.dist(foe.x, foe.y, e.x, e.y) > sp.radius + e.radius) continue;
+        e.poisonT = Math.max(e.poisonT, sp.poison);
+        e.poisonStacks = Math.min(5, (e.poisonStacks || 0) + 2);
+        e.poisonDps = Math.max(e.poisonDps || 0, 4 + lv);
+        if (!e.isHeavyweight) e.dizzy = Math.max(e.dizzy || 0, sp.confuse);
+        e.lastHitBy = this;
+      }
+      this.clap = 0.5;
+      game.fx.ring(foe.x, foe.y, sp.radius * 0.6, this.def.color, 34);
+      game.fx.spark(foe.x, foe.y, { count: 34, color: [this.def.color, '#e8f0a0', '#6b8a3a'], speedMax: 160, lifeMax: 1.1, sizeMax: 5, gravity: -40 });
+      game.fx.text(this.x, this.y - 34, 'SPORE BLOOM', this.def.color, 14);
+      game.audio.blip(300, 0.25, 0.1, 'sine');
+    } else if (s.id === 'moltenCharge') {
+      // Rusk: a charge across the room, through whatever stands in it.
+      // Close or across the room: he goes through it either way.
+      if (!sight || d > 380) return false;
+      this.charge = { t: 0, angle: ang, hit: new Set() };
+      game.fx.text(this.x, this.y - 34, 'MOLTEN CHARGE', this.def.color, 15);
+      game.audio.telegraph('red');
+    } else if (s.id === 'shatterstep') {
+      // Shardwing: blink, cut, blink, cut.
+      if (d > this.def.steps.range) return false;
+      this.steps = { left: this.def.steps.count, t: 0, foe, done: new Set(), ox: this.x, oy: this.y };
+      game.fx.text(this.x, this.y - 34, 'SHATTERSTEP', this.def.color, 15);
+    } else if (s.id === 'sentryDrop') {
+      // Cpl. Dunn: a sentry on the floor between him and the fight.
+      if (d > 420) return false;
+      const spot = game.safeSpawnNear(this.x, this.y, 30, ang, 10);
+      this.sentry = { x: spot.x, y: spot.y, t: this.def.sentry.time, cd: 0.4, aim: ang, kick: 0 };
+      game.fx.ring(spot.x, spot.y, 22, this.def.color, 18);
+      game.fx.text(this.x, this.y - 34, 'SENTRY DROP', this.def.color, 14);
+      game.audio.blip(520, 0.1, 0.08, 'square');
+      game.audio.blip(780, 0.12, 0.08, 'square');
+    } else if (s.id === 'quarantineFoam') {
+      // Officer Kyte: a foam canister — everything in it is stuck fast.
+      if (!sight || d > this.def.ranged.range + 60) return false;
+      const fm = this.def.foam;
+      for (const e of game.enemyHash.query(foe.x, foe.y, fm.radius + 30, this._q)) {
+        if (!e.targetable || U.dist(foe.x, foe.y, e.x, e.y) > fm.radius + e.radius) continue;
+        this.strike(game, e, (fm.damage + lv * 4) * sm, 0);
+        if (e.dead) continue;
+        e.chill = Math.max(e.chill || 0, fm.chill);
+        if (!e.isHeavyweight) { e.root = Math.max(e.root || 0, fm.root); e.vx = e.vy = 0; }
+      }
+      this.swing = 0.2; this.swingAngle = ang;
+      game.fx.ring(foe.x, foe.y, fm.radius * 0.6, this.def.color, 34);
+      game.fx.spark(foe.x, foe.y, { count: 40, color: ['#ffffff', this.def.color, '#f4f8d0'], speedMax: 200, lifeMax: 0.9, sizeMax: 6 });
+      game.fx.text(this.x, this.y - 34, 'QUARANTINE FOAM', this.def.color, 14);
+      game.audio.freeze();
+    } else if (s.id === 'anchorHook') {
+      // Dockhand Lou: whatever is on you, or the furthest thing he can see.
+      const hk = this.def.hook;
+      const p = game.player;
+      let target = null;
+      for (const e of game.enemyHash.query(this.x, this.y, hk.range, this._q)) {
+        if (!e.targetable || e.isHeavyweight) continue;
+        const de = U.dist(this.x, this.y, e.x, e.y);
+        if (de < hk.min || de > hk.range || !game.dungeon.lineOfSight(this.x, this.y, e.x, e.y)) continue;
+        const score = (e.atk && e.atk.target === p ? 1000 : 0) + U.dist(e.x, e.y, p.x, p.y) * -1 + de * 0.2;
+        if (!target || score > target.score) target = { e, score };
+      }
+      if (!target) return false;
+      const e = target.e;
+      this.hookFx = { x: e.x, y: e.y, t: 0.35 };
+      const a = U.angle(this.x, this.y, e.x, e.y);
+      const spot = game.safeSpawnNear(this.x, this.y, this.radius + e.radius + 8, a, e.radius);
+      e.x = spot.x; e.y = spot.y;
+      e.vx = e.vy = 0;
+      this.strike(game, e, (hk.damage + lv * 5) * sm, 0);
+      if (!e.dead) e.stun = Math.max(e.stun, hk.stun);
+      this.swing = 0.22; this.swingAngle = a;
+      game.fx.ring(e.x, e.y, 26, this.def.color, 22);
+      game.fx.text(this.x, this.y - 34, 'ANCHOR HOOK', this.def.color, 15);
+      game.fx.addShake(5);
+      game.audio.impact(true);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // Rusk's charge: through the line, then a slam where he stops.
+  updateCharge(dt, game) {
+    const c = this.charge, ch = this.def.charge;
+    c.t += dt;
+    this.vx = Math.cos(c.angle) * ch.speed;
+    this.vy = Math.sin(c.angle) * ch.speed;
+    const bx = this.x, by = this.y;
+    moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
+    this.ghosts.push({ x: this.x, y: this.y, t: 0.22 });
+    game.fx.spark(this.x, this.y, { count: 2, color: [this.def.color, '#ffd479'], speedMax: 60, lifeMax: 0.3 });
+    const lv = this.level, sm = this.skillMul * (1 + this.gearDmg);
+    for (const e of game.enemyHash.query(this.x, this.y, ch.width + 40, this._q)) {
+      if (!e.targetable || c.hit.has(e) || U.dist(this.x, this.y, e.x, e.y) > ch.width + e.radius) continue;
+      c.hit.add(e);
+      this.strike(game, e, (35 + lv * 4) * sm, 420);
+      if (!e.dead) { e.burnT = 3; e.burnDps = Math.max(e.burnDps || 0, 8 + lv); }
+    }
+    const blocked = U.dist(bx, by, this.x, this.y) < ch.speed * dt * 0.3;
+    if (c.t < ch.time && !blocked) return;
+    this.charge = null;
+    this.vx *= 0.1; this.vy *= 0.1;
+    for (const e of game.enemyHash.query(this.x, this.y, ch.slam + 30, this._q)) {
+      if (!e.targetable || U.dist(this.x, this.y, e.x, e.y) > ch.slam + e.radius) continue;
+      this.strike(game, e, (45 + lv * 5) * sm, 360);
+      if (!e.dead) e.stun = Math.max(e.stun, 0.7);
+    }
+    this.clap = 0.4;
+    game.fx.ring(this.x, this.y, ch.slam * 0.6, this.def.color, 40);
+    game.fx.spark(this.x, this.y, { count: 30, color: [this.def.color, '#ffd479', '#3a2418'], speedMax: 320, lifeMax: 0.7, sizeMax: 5 });
+    game.fx.addShake(10);
+    game.impactFreeze(0.05);
+    game.audio.explode();
+  }
+
+  // Shardwing: from one foe to the next, a cut on each.
+  updateSteps(dt, game) {
+    const k = this.steps, st = this.def.steps;
+    this.vx *= 0.6; this.vy *= 0.6;
+    k.t -= dt;
+    if (k.t > 0) return;
+    let foe = k.foe && !k.foe.dead && !k.done.has(k.foe) ? k.foe : null;
+    if (!foe) {
+      foe = game.enemyHash.nearest(this.x, this.y, st.range,
+        e => e.targetable && !k.done.has(e) && game.dungeon.lineOfSight(this.x, this.y, e.x, e.y));
+    }
+    if (!foe || k.left <= 0) { this.steps = null; return; }
+    k.foe = null;
+    k.done.add(foe);
+    k.left--;
+    k.t = st.gap;
+    // Appear on the far side of it.
+    const a = U.angle(this.x, this.y, foe.x, foe.y);
+    this.ghosts.push({ x: this.x, y: this.y, t: 0.25 });
+    game.fx.spark(this.x, this.y, { count: 8, color: [this.def.color, '#ffffff'], speedMax: 120, lifeMax: 0.3 });
+    const spot = game.safeSpawnNear(foe.x, foe.y, foe.radius + this.radius + 6, a, this.radius);
+    this.x = spot.x; this.y = spot.y;
+    const back = U.angle(this.x, this.y, foe.x, foe.y);
+    this.swing = 0.14; this.swingAngle = back; this._face = back;
+    const wounded = foe.hp / foe.maxHp < 0.5 ? 1.6 : 1;
+    this.strike(game, foe, (st.damage + this.level * 5) * this.skillMul * (1 + this.gearDmg) * wounded, 160);
+    game.fx.ring(foe.x, foe.y, 18, this.def.color, 16);
+    game.audio.impact(wounded > 1);
+  }
+
+  /* The sentry and the spring: set down by a skill, working on their own
+     clock wherever they were set. */
+  updateDeployables(dt, game) {
+    const s = this.sentry;
+    if (s) {
+      s.t -= dt; s.cd -= dt; s.kick = Math.max(0, s.kick - dt);
+      if (s.t <= 0) {
+        game.fx.spark(s.x, s.y, { count: 10, color: [this.def.color, '#555555'], speedMax: 120, lifeMax: 0.4 });
+        this.sentry = null;
+      } else if (s.cd <= 0) {
+        const sd = this.def.sentry;
+        const foe = game.enemyHash.nearest(s.x, s.y, sd.range,
+          e => e.targetable && game.dungeon.lineOfSight(s.x, s.y, e.x, e.y));
+        if (foe) {
+          s.cd = sd.cd;
+          s.aim = U.angle(s.x, s.y, foe.x, foe.y);
+          s.kick = 0.08;
+          game.projectiles.push(new Projectile({
+            x: s.x + Math.cos(s.aim) * 12, y: s.y + Math.sin(s.aim) * 12,
+            vx: Math.cos(s.aim) * sd.speed, vy: Math.sin(s.aim) * sd.speed,
+            damage: (sd.damage + this.level) * this.dmgMul, life: 0.8, radius: 3,
+            color: this.def.color, owner: 'player', knock: 40, creditTo: this,
+          }));
+          game.audio.gunshot();
+        } else s.cd = 0.2;
+      }
+    }
+    const w = this.spring;
+    if (w) {
+      w.t -= dt; w.tick -= dt;
+      if (w.t <= 0) { this.spring = null; return; }
+      if (w.tick <= 0) {
+        w.tick = 0.5;
+        const sp = this.def.spring, amt = (sp.heal + this.level * 0.8) * 0.5;   // per half second
+        const p = game.player;
+        if (!p.dead && U.dist(p.x, p.y, w.x, w.y) < sp.radius) {
+          const h = p.heal(amt);
+          if (h > 0.5) game.fx.text(p.x, p.y - 30, `+${Math.round(h)}`, '#6fbf73', 12);
+        }
+        for (const c of game.companions) {
+          if (c.active && U.dist(c.x, c.y, w.x, w.y) < sp.radius) c.heal(amt);
+        }
+      }
+    }
+  }
+
+  drawDeployables(ctx, time) {
+    const w = this.spring;
+    if (w) {
+      const r = this.def.spring.radius, f = Math.min(1, w.t);
+      ctx.save();
+      ctx.globalAlpha = 0.16 * f;
+      ctx.fillStyle = this.def.color;
+      ctx.beginPath(); ctx.ellipse(w.x, w.y, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.55 * f;
+      ctx.strokeStyle = this.def.color; ctx.lineWidth = 2;
+      for (let i = 0; i < 2; i++) {
+        const k = (time * 0.6 + i * 0.5) % 1;
+        ctx.beginPath(); ctx.ellipse(w.x, w.y, r * k, r * 0.55 * k, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const s = this.sentry;
+    if (s) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, s.t * 2);
+      ctx.fillStyle = 'rgba(0,0,0,.34)';
+      ctx.beginPath(); ctx.ellipse(s.x, s.y + 9, 12, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3a3a40'; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - 8, s.y + 9);
+      ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + 8, s.y + 9);
+      ctx.moveTo(s.x, s.y); ctx.lineTo(s.x, s.y + 10);
+      ctx.stroke();
+      ctx.translate(s.x, s.y - 3);
+      ctx.rotate(s.aim);
+      ctx.fillStyle = '#2a2a2e';
+      ctx.fillRect(-2 - s.kick * 30, -2, 16, 4);
+      ctx.fillStyle = this.def.color;
+      ctx.fillRect(-7, -5, 10, 10);
+      ctx.fillStyle = '#ff4a3a';
+      ctx.globalAlpha *= 0.6 + 0.4 * Math.sin(time * 8);
+      ctx.fillRect(-4, -1.5, 3, 3);
+      ctx.restore();
+    }
   }
 
   /* John Space picks his move from where the fight is: a crowd close by
@@ -998,9 +1450,9 @@ class Companion {
     a.radius = this.radius;
     a.swingK = this.swing > 0 ? 1 - this.swing / a._swPeak : -1;
     a.clapK = this.clap > 0 ? 1 - this.clap / a._clPeak : -1;
-    a.skillK = (this.kind === 'medic' || this.kind === 'glasssaint' || this.kind === 'sergeant')
-      ? Math.sin(Math.min(1, a._skT / 0.6) * Math.PI) : 0;
-    a.fighting = this.swing > 0 || !!this.punch || !!this.combo || !!this.well || !!this.leap || !!this.flurry || this.inFight;
+    a.skillK = this.def.skillPose ? Math.sin(Math.min(1, a._skT / 0.6) * Math.PI) : 0;
+    a.fighting = this.swing > 0 || !!this.punch || !!this.combo || !!this.well || !!this.leap || !!this.flurry
+      || !!this.charge || !!this.steps || this.inFight;
     // John: alternating jabs on the combo, the punch thrown full, both fists
     // up for the well, the leap and the uppercut.
     a.jab = this.punch ? 1 : this.swing > 0 ? Math.sin(Math.max(0, a.swingK) * Math.PI) : 0;
@@ -1010,6 +1462,7 @@ class Companion {
   }
 
   draw(ctx, time) {
+    this.drawDeployables(ctx, time);
     if (this.downed) { this.drawDowned(ctx, time); return; }
     if (this.kind === 'johnspace') { this.drawJohn(ctx, time); return; }
     const y = this.y;
@@ -1040,6 +1493,27 @@ class Companion {
 
     // The body: on the rig, dressed as what it is (Art.ally).
     Art.drawEnemy(ctx, this.artProxy(time), this.x, y, time, this.flash > 0 ? '#ffffff' : this.def.color);
+
+    // Bone Bulwark: a ring of bone around him while it holds.
+    if (this.guardT > 0) {
+      ctx.globalAlpha = 0.35 + 0.25 * Math.min(1, this.guardT) + Math.sin(time * 6) * 0.08;
+      ctx.strokeStyle = this.def.color;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(this.x, y, r * 2.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    // Dockhand Lou's chain, out and back.
+    if (this.hookFx) {
+      ctx.globalAlpha = Math.min(1, this.hookFx.t / 0.15);
+      ctx.strokeStyle = '#9aa4b0';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(this.x, y); ctx.lineTo(this.hookFx.x, this.hookFx.y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
 
     // Switcher's clap rings out.
     if (this.kind === 'switcher' && this.clap > 0) {

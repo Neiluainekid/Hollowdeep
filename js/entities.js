@@ -595,7 +595,8 @@ class Player {
       game.fx.text(this.x, this.y - 30, `${def.name} not ready`, '#8fa0b8', 12);
       return;
     }
-    const live = game.minions.filter(m => !m.dead);
+    // Only your own: the Grave-Keeper's Thralls do not count against you.
+    const live = game.minions.filter(m => !m.dead && m.owner === this);
     const cap = this.cls.maxMinions + this.minionCap;
     if (live.length >= cap) {
       game.fx.text(this.x, this.y - 30, `${cap} is the limit`, '#8fa0b8', 12);
@@ -821,7 +822,7 @@ class Player {
     if (this.blitzCrash) n *= 1 + this.blitzDef.crashDmgTaken;   // Blitz crash
     if (this.hidden) this.reveal();          // getting hit gives a Ninja away
     let dr = this.dr;
-    if (this.wardedByMinions && game.minions.some(m => !m.dead)) dr = 1 - (1 - dr) * 0.86;
+    if (this.wardedByMinions && game.minions.some(m => !m.dead && m.owner === this)) dr = 1 - (1 - dr) * 0.86;
     const stanceDr = this.slotDef && this.slotDef.dr ? this.slotDef.dr : 0;
     if (stanceDr) dr = 1 - (1 - dr) * (1 - stanceDr);
     if (this.equipDef) dr = 1 - (1 - dr) * (1 - U.clamp(this.equipDef, 0, 0.6));
@@ -2357,6 +2358,8 @@ class Enemy {
       for (const m of list || []) {
         if (m.dead || m.downed || !m.taunt) continue;
         const d = U.dist(this.x, this.y, m.x, m.y);
+        // Brother Ossian's Bone Bulwark: within its reach, he is the only target.
+        if (m.tauntRange && d < m.tauntRange && !this.isHeavyweight) return m;
         if (d < bestD && d < 260) { bestD = d; best = m; }
       }
     }

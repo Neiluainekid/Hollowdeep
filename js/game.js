@@ -310,7 +310,8 @@ class Game {
     this.cinematic = null;
     this.speech = null;
     this.fx.clear();
-    this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def);
+    // A save from before Update 5.0 is rebuilt with every cage it had.
+    this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def, { legacyCages: !!opts.legacyCages });
     this.exploreCanvas = null;    // rebuilt lazily at the new map's size
 
     if (opts.fresh) {
@@ -405,6 +406,9 @@ class Game {
         explored: Save.encodeExplored(d.explored),
         merchants,
         companionKinds: [...this.companionKinds],
+        // Update 5.0: built under the cage limit. A save without this is
+        // older, and is rebuilt the old way (Dungeon.placeStageCages).
+        ...(d.legacyCages ? {} : { cageLimit: Maps.CAGE_LIMIT }),
       },
       companions: this.companions.filter(c => !c.dead).map(c => c.serialize()),
     };
@@ -426,7 +430,8 @@ class Game {
     this.hard = !!data.hard;
 
     const player = Player.restore(data.player);
-    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true });
+    const legacyCages = !(data.world && data.world.cageLimit);
+    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages });
 
     // Re-apply the deltas on top of the regenerated world.
     const w = data.world || {};

@@ -128,6 +128,35 @@ its own Forgotten Shrine boons.
   green cross, and the bar fills gold while you revive it. It works on the
   phone layout too.
 
+### New companions
+
+- **Ten new companions**, each with its own skill, look and lines: four in
+  Tripolisis, three in Sarapolis and three in Day-ZEE (the table is under
+  [Companions](#companions)).
+  - **Tripolisis:** **Brother Ossian**, a tank whose **Bone Bulwark** turns
+    everything nearby on him while he shrugs off 60% of the damage; **the
+    Grave-Keeper**, who digs up two Thralls with **Raise the Ossuary**;
+    **Fen of the Cisterns**, an archer whose **Barbed Volley** puts seven
+    arrows through everything in a line; and **Pip the Mossling**, whose
+    **Spore Bloom** poisons a crowd and turns it on itself.
+  - **Sarapolis:** **Rusk, the Slag Golem**, a bruiser whose **Molten
+    Charge** goes through everything in his way and ends in a slam; **Sister
+    Verdigris**, a healer whose **Wellspring** heals everyone standing in it;
+    and **Shardwing**, who blinks between three enemies with **Shatterstep**,
+    cutting the wounded hardest.
+  - **Day-ZEE:** **Cpl. Dunn**, whose **Sentry Drop** sets down a gun that
+    fires on its own; **Officer Kyte**, whose **Quarantine Foam** sticks a
+    crowd to the floor; and **Dockhand Lou**, a tank whose **Anchor Hook**
+    drags an enemy (usually the one on you) to him, stunned.
+- They do everything the others do: level up, wear gear (Modifier included),
+  talk, dodge, go down and get revived, and show in the party bar.
+- **At most 5 cages per map.** Each map draws its caged companions from the
+  two every stage has plus its own (six to choose from in Tripolisis, seven
+  in Sarapolis and Day-ZEE), so a run never meets more than five caged
+  companions on one map and each run meets a different five. John Space is
+  not caged and does not count. A run saved before 5.0 keeps every cage it
+  already had, and its maps are topped up to five with the new ones.
+
 ### Tanker
 
 - **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
@@ -251,7 +280,7 @@ still throws the Smoke Bomb.)
   saves them once, gold rings make their kills pay you more…). The
   inventory card says exactly what a ring will do for whoever you are
   dressing.
-- **Over 100 lines of dialogue** (203 in all since 5.0) in `js/dialogue.js`.
+- **Over 100 lines of dialogue** (469 in all since 5.0) in `js/dialogue.js`.
   Companions speak in a bubble when they join, when it goes quiet, when a
   fight starts or drags on, on kills, when they are hurt, when *you* are
   low, when they level, when a boss appears, in the arena, after a boss
@@ -640,8 +669,11 @@ game state.
 
 ## Companions
 
-Two are found locked in cages in every stage and freed with `E`, two more are
-caged only in Sarapolis and two only in Day-ZEE; John Space decides for himself.
+They are found locked in cages and freed with `E`. The Disgraced One and
+Switcher can turn up in every stage, the others only in their own (below).
+Since 5.0 **no map has more than 5 cages**: each run draws five from the
+map's list, so you meet a different five each time. John Space is not caged,
+does not count, and decides for himself.
 They are persistent — no expiry timer — they pull attacks off you, and
 **drinking from a fountain heals every companion with you** (and revives any
 that are down), which is the reason to save a fountain rather than sip it the
@@ -664,6 +696,16 @@ you, and circle their target between blows. Each one's health shows in the
 | **The Glass Saint** *(Sarapolis)* | 170 | **Mirror Ward** — the next hit on you is swallowed, and some goes back |
 | **Field Medic Ross** *(Day-ZEE)* | 190 | Shoots from range; **Patch Up** heals you and the others |
 | **Sgt. Holloway** *(Day-ZEE)* | 300 | Rifle bursts from range; **Airstrike** on whatever he is fighting |
+| **Brother Ossian** *(Tripolisis)* | 340 | Tank. **Bone Bulwark** — everything nearby turns on him, and he takes 60% less for 5 s |
+| **The Grave-Keeper** *(Tripolisis)* | 170 | Summoner. **Raise the Ossuary** — two Thralls fight beside him for 15 s |
+| **Fen of the Cisterns** *(Tripolisis)* | 150 | Archer. **Barbed Volley** — a fan of seven arrows that go through everything in a line |
+| **Pip the Mossling** *(Tripolisis)* | 140 | Crowd control. **Spore Bloom** — a crowd is poisoned and fights its own side for 3 s |
+| **Rusk, the Slag Golem** *(Sarapolis)* | 380 | Bruiser. **Molten Charge** — charges through everything in his way, burning it, and slams the floor |
+| **Sister Verdigris** *(Sarapolis)* | 160 | Healer; shoots slowing water bolts. **Wellspring** — a spring at your feet heals everyone in it for 6 s |
+| **Shardwing** *(Sarapolis)* | 130 | Assassin. **Shatterstep** — blinks between up to three enemies, cutting the wounded hardest |
+| **Cpl. Dunn** *(Day-ZEE)* | 200 | Engineer; a nail gun. **Sentry Drop** — a sentry gun that fires on its own for 12 s |
+| **Officer Kyte** *(Day-ZEE)* | 180 | Crowd control; a slowing foam gun. **Quarantine Foam** — a crowd is stuck fast and slowed |
+| **Dockhand Lou** *(Day-ZEE)* | 360 | Tank. **Anchor Hook** — drags an enemy to him, stunned, usually the one on you |
 
 Companions **level up** from kills (the full kill if they landed it, a share of
 any kill nearby), gaining health and damage each level. They wear gear in the

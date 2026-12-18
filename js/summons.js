@@ -122,6 +122,8 @@ class Minion {
           if (this.comboCd <= 0) this.bounce(game, t);
         } else if (this.hitCd <= 0) {
           this.hitCd = this.def.hitCd;
+          // A companion's Thralls credit it with the kill (Update 5.0).
+          if (this.owner && this.owner.gainXp) t.lastHitBy = this.owner;
           t.takeDamage(this.def.damage * (this.owner ? this.owner.minionPower : 1), game, this.x, this.y, 90, false);
           game.audio.impact(false);
         }
