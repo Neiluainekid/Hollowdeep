@@ -506,7 +506,7 @@ const ELEMENTS = [
   {
     id: 'ice', name: 'Ice', icon: '🜄', color: '#7ec8ff',
     primaryName: 'Ice Barrage', heavyName: 'Blizzard',
-    desc: 'Hold for a barrage of ice spikes — 20 a second, 5 damage each, and they slow; charge for a Blizzard — every enemy around you slowed and hit for 200 over 2s. 50 mana.',
+    desc: 'Hold for a barrage of ice spikes — 20 a second, 5 damage each, and they slow; charge for a Blizzard — every enemy around you slowed and hit for 200 over 2s. 50 mana. Cast it three times in a row (under 8s apart) and you get Frostbite: half your health and 24% slower for 6s.',
     cost: 0.6, heavyCost: 50, primaryCd: 0.048,   // 20 a second (three frames at 60fps)
 
     /* Update 4.1: the shard becomes a barrage — twenty spikes a second at
@@ -531,6 +531,8 @@ const ELEMENTS = [
       game.fx.addShake(8);
       game.fx.text(p.x, p.y - 50, 'BLIZZARD', '#dff1ff', 20);
       game.audio.blizzard();
+      // Update 5.0: three in a row and the cold bites the caster too.
+      p.frostbiteBuild(game);
     },
   },
   {

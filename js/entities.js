@@ -53,6 +53,19 @@ function xpNeeded(level) { return Math.round(26 + Math.pow(level, 1.55) * 23); }
 /* PLAYER                                                            */
 /* ================================================================= */
 
+/* Update 5.0: the Blizzard's price. Casting it again and again freezes the
+   Mage too: the third Blizzard in a chain (each less than `window` seconds
+   after the one before) costs half your current health — never the last
+   point of it — and slows you by 24% for six seconds. */
+const FROSTBITE = {
+  window: 8,          // seconds between casts that still count as "in a row"
+  castsToTrigger: 3,  // the third quick cast bites
+  hpFrac: 0.5,        // of current health
+  slow: 0.24,         // movement speed lost
+  secs: 6,            // how long the slow lasts
+  color: '#9fdcff',
+};
+
 class Player {
   constructor(classId, x, y) {
     const c = CLASSES[classId];
@@ -168,6 +181,11 @@ class Player {
     this.phoenixUsed = false;
     this.minionCap = 0;
 
+    /* ---- Update 5.0 ---- */
+    this.frostStacks = 0;                // Blizzards cast in a row (Mage)
+    this.frostLastT = -Infinity;         // game time of the last Blizzard
+    this.frostbiteT = 0;                 // Frostbite: 24% slower while > 0
+
     this._q = [];   // reusable scratch buffer for spatial queries
   }
 
@@ -189,6 +207,36 @@ class Player {
   }
 
   liftCurse() { if (this.curse) this.curse.linger = 4; }
+
+  // Blizzards cast in a row build frost on the Mage. The second warns, the
+  // third bites: half the current health (never below 1) and a 6s slow.
+  // A pause of `window` seconds or more starts the chain over.
+  frostbiteBuild(game) {
+    const gap = game.time - this.frostLastT;
+    this.frostStacks = gap >= 0 && gap < FROSTBITE.window ? this.frostStacks + 1 : 1;
+    this.frostLastT = game.time;
+    if (this.frostStacks >= FROSTBITE.castsToTrigger) {
+      this.frostStacks = 0;
+      this.frostLastT = -Infinity;
+      const loss = Math.min(Math.floor(this.hp * FROSTBITE.hpFrac), Math.max(0, Math.ceil(this.hp) - 1));
+      this.hp -= loss;
+      this.frostbiteT = FROSTBITE.secs;
+      this.hurtFlash = 0.35;
+      game.fx.ring(this.x, this.y, 46, FROSTBITE.color, 26);
+      game.fx.addFlash(FROSTBITE.color, 0.25);
+      game.fx.text(this.x, this.y - 72, 'FROSTBITE', FROSTBITE.color, 22);
+      if (loss > 0) game.fx.text(this.x, this.y - 30, `-${loss}`, '#ff8a7a', 16);
+      game.audio.frostbite();
+    } else if (this.frostStacks === FROSTBITE.castsToTrigger - 1) {
+      game.fx.text(this.x, this.y - 72, 'FROSTBITE BUILDING', FROSTBITE.color, 15);
+    }
+  }
+
+  // Seconds left before the frost chain resets (0 when nothing is building).
+  frostChainLeft(game) {
+    if (this.frostStacks <= 0) return 0;
+    return Math.max(0, FROSTBITE.window - (game.time - this.frostLastT));
+  }
 
   // Health pinned to a fraction of max; whatever was trimmed comes back after.
   capHp(frac, secs) {
@@ -229,6 +277,16 @@ class Player {
     if (this.hpRegen > 0) this.heal(this.hpRegen * dt);
     this.rootT = Math.max(0, this.rootT - dt);
     this.prejudgedT = Math.max(0, this.prejudgedT - dt);
+    if (this.frostbiteT > 0) {
+      this.frostbiteT = Math.max(0, this.frostbiteT - dt);
+      if (Math.random() < dt * 12) {
+        game.fx.spark(this.x, this.y - 4, {
+          count: 1, color: [FROSTBITE.color, '#ffffff'],
+          speedMin: 5, speedMax: 25, lifeMin: 0.3, lifeMax: 0.6, sizeMax: 2.5,
+        });
+      }
+    }
+    if (this.frostStacks > 0 && this.frostChainLeft(game) <= 0) this.frostStacks = 0;
   }
 
   /* ---------------- Update 4.0: the Ninja's Ambush Mode ----------------
@@ -348,7 +406,8 @@ class Player {
 
   get speedMul() {
     const mode = this.slotDef && this.slotDef.speedMul ? this.slotDef.speedMul : 1;
-    return this.moveMul * (1 + this.equipSpeed) * mode;
+    const frost = this.frostbiteT > 0 ? 1 - FROSTBITE.slow : 1;
+    return this.moveMul * (1 + this.equipSpeed) * mode * frost;
   }
 
   // Loadout modes can carry a flat health bonus (the Double Sword's +10).

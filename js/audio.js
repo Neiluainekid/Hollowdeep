@@ -342,6 +342,13 @@ class Audio2 {
     this.freeze();
   }
 
+  // Update 5.0: the Mage's own Blizzard bites back.
+  frostbite() {
+    this.freeze();
+    this.blip(110, 0.35, 0.16, 'sine');
+    this.noise({ dur: 0.25, gain: 0.12, from: 3000, to: 600, q: 2 });
+  }
+
   coin() {
     if (!this.limit('coin', 0.03)) return;
     this.blip(1320, 0.05, 0.05, 'triangle');

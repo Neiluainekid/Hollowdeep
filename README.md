@@ -36,6 +36,22 @@ its own Forgotten Shrine boons.
 - Not to be confused with the Ranger's **Ricochet** pebble perk, which still
   bounces exactly as before.
 
+### Mage
+
+- **The Blizzard finally has a price: Frostbite.** Cast it again and again
+  and the cold turns on you. Each Blizzard cast **less than 8 seconds** after
+  the one before adds to a chain:
+  - **2nd in a row:** a warning — *FROSTBITE BUILDING* over your head and a
+    status tag under the bars counting down until the chain resets.
+  - **3rd in a row:** **Frostbite** — you lose **half your current health**
+    (it can never take your last point, so it never kills) and move **24%
+    slower for 6 seconds**, with a blue frost haze on the Mage and a
+    *FROSTBITE* status tag. The chain then starts over.
+  - Wait **8 seconds** between Blizzards and the chain resets — no penalty.
+- The Ice element's description in the element wheel now says so. Works the
+  same with the keyboard, mouse and touch controls; other classes are
+  unaffected.
+
 ## Update 4.1 — Mobile Improvements and More Adventures
 
 ### Mobile
@@ -256,7 +272,7 @@ cloud poisons lightly. Bosses only cough.
 |---|---|---|
 | **Fire** | Fireball, **30–40** | **Meteor Shower** — a homing meteor on each of up to **10** enemies (50 direct, 30 around). Half your mana, and your dash is locked for 3s. |
 | **Earth** | **Plant Turret** — shoots the nearest enemy for **25** a hit, five at most | **Earthquake** — 100 damage every 2s to everything in a **10×10-tile** area around you. Drains **all** your mana and holds it at zero for 3s |
-| **Ice** | **Ice Barrage** — 20 spikes a second, **5** each, all of them chilling | **Blizzard** — a storm rides with you for 2s: everything around you slowed and hit for **200**. 50 mana. |
+| **Ice** | **Ice Barrage** — 20 spikes a second, **5** each, all of them chilling | **Blizzard** — a storm rides with you for 2s: everything around you slowed and hit for **200**. 50 mana. The third Blizzard in a row (under 8s apart) gives you **Frostbite**: half your current health (never the last point) and 24% slower for 6s. |
 | **Air** | Gust — flings the weak, shoves the rest | **Tornado** — sets down where you point and roams from enemy to enemy, **10 damage a second** to everything it touches. Tornadoes merge, F0 to **F3** (30×30 tiles) |
 
 Elites and bosses are too heavy to root, fling or blow back, and can never be

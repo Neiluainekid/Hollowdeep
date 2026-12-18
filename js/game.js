@@ -3405,6 +3405,15 @@ class Game {
     // Unseen: a faint shimmer in the air where the Ninja is.
     if (p.hidden) ctx.globalAlpha = 0.28 + Math.sin(this.time * 5) * 0.06;
     Art.player.draw(ctx, p, x, y, this.time);
+    // Frostbite: a cold blue haze and drifting frost over the body.
+    if (p.frostbiteT > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, p.frostbiteT) * (0.32 + Math.sin(this.time * 6) * 0.08);
+      ctx.fillStyle = FROSTBITE.color;
+      ctx.shadowBlur = 14; ctx.shadowColor = FROSTBITE.color;
+      ctx.beginPath(); ctx.ellipse(x, y - 2, 13, 19, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
 
     // Weapon in hand
     const hx = x + Math.cos(p.aim) * 12, hy = y + Math.sin(p.aim) * 12;
@@ -3763,6 +3772,10 @@ class Game {
     if (p.dashLockT > 0) tags.push([`DASH LOCKED · ${p.dashLockT.toFixed(1)}s`, '#ffe6b0']);
     if (p.rootT > 0) tags.push([`ROOTED · ${p.rootT.toFixed(1)}s`, '#8fd14a']);
     if (p.prejudgedT > 0) tags.push([`PREJUDGED — +30% DAMAGE · ${p.prejudgedT.toFixed(1)}s`, '#ff6b52']);
+    if (p.frostbiteT > 0) tags.push([`FROSTBITE — 24% SLOWER · ${p.frostbiteT.toFixed(1)}s`, FROSTBITE.color]);
+    else if (p.frostStacks === FROSTBITE.castsToTrigger - 1) {
+      tags.push([`FROSTBITE BUILDING — NEXT BLIZZARD BITES · ${p.frostChainLeft(this).toFixed(1)}s`, FROSTBITE.color]);
+    }
     if (p.ward > 0) tags.push(['MIRROR WARD', '#cfe8ff']);
     if (p.cls.ambush && p.slotDef && p.slotDef.id === 'ambush') {
       tags.push(p.hidden ? ['UNSEEN — NEXT HIT IS AN AMBUSH', '#b8a8ff']
