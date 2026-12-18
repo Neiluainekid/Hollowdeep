@@ -155,8 +155,7 @@ class TouchControls {
     el.style.left = `${e.clientX}px`;
     el.style.top = `${e.clientY}px`;
     el.classList.add('on');
-    // A tap on the aim side is a press, even before the stick moves — that
-    // is what the Tanker's ricochet timing listens for.
+    // A tap on the aim side is a press, even before the stick moves.
     if (which === 'aim') g.input.lPressed = true;
   }
 

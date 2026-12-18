@@ -8,7 +8,7 @@ you cannot carry both.
 |---|---|---|
 | **Wooden Sword** | **Melee** | 140 HP, 15% damage reduction, wide arcing swings that hit everything in reach, a charged **Cleave** that stuns and throws, an i-frame **Dash**, and health restored on every kill. |
 | **Slingshot** | **Ranger** | 85 HP, fastest movement, rapid self-refilling pebbles, a charged **Piercing Shot** that skewers a whole line, an i-frame **Roll**, and up to +45% bonus damage the further away the target is. |
-| **Riot Shield** | **Tanker** | 200 HP and the slowest legs in the deep. Bracing raises the shield, which turns **red attacks blue** — nothing is unblockable to you. Upgrades to the **Spiky Shield** in Sarapolis. |
+| **Riot Shield** | **Tanker** | 200 HP and the slowest legs in the deep. Bracing raises the shield, which turns **red attacks blue** — nothing is unblockable to you. Brace into a **Heavy Dash** or a **Heavy Slam**. Upgrades to the **Spiky Shield** in Sarapolis. |
 | **Bone Staff** | **Necromancer** | 100 HP and a mana pool. RMB raises whichever servant is on your wheel, four standing at once. |
 | **Wooden Staff** | **Mage** | 82 HP, the thinnest skin in the deep, and four elements on a wheel — eight spells in total: homing meteor showers, plant turrets, an ice barrage and tornadoes that merge. |
 | **Bare Fists** | **Ninja** | 85 HP and quick alternating jabs. A **Smoke Bomb** leaves enemies dizzy enough to attack each other, and **Ambush Mode** makes you unseen — strike from hiding for a guaranteed **100-damage critical**, or charge a **Flash Slash** that cuts down 5–10 enemies at once. |
@@ -19,6 +19,22 @@ its own Forgotten Shrine boons.
 
 *Developed by Neil Uaine.* It's downloadable on mobile/pc — see
 [Install it as an app](#on-a-phone-or-tablet).
+
+## Update 5.0 — Animations and Representation
+
+### Tanker
+
+- **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
+  just **Heavy Dash** and **Heavy Slam**; the rolling dash, its bounce bar and
+  the missed-ricochet stamina penalty are removed. The **Pinball Wizard**
+  shrine boon, which only sped up that bar, is removed with it, and
+  **Juggernaut** now names only the two heavies it boosts.
+- **10% faster:** Tanker movement speed **118 → 130**. Still the slowest
+  class in the deep.
+- Old saves still load: a run saved in Ricochet mode resumes in **Heavy
+  Dash**, and a Pinball Wizard boon taken before 5.0 is simply dropped.
+- Not to be confused with the Ranger's **Ricochet** pebble perk, which still
+  bounces exactly as before.
 
 ## Update 4.1 — Mobile Improvements and More Adventures
 
@@ -139,11 +155,8 @@ existing prop, room and explored tile keeps its index.
   Colossus, the Brood Mother, the Hex Knight, or (in Day-ZEE) the Abomination.
   They pay out accordingly.
 - **The Ninja** — a sixth class (see the top table and the wheel below).
-- **Tanker Ricochet, reworked:** no more timing window. While you roll,
-  **mash M1** to fill the bounce bar. Full, and the next wall or enemy throws
-  you off in a blue shockwave (and the bar empties — mash again). Hit
-  something with it short and the ricochet is missed: you **lose 100 stamina
-  for 1 second**.
+- **Tanker Ricochet, reworked:** no more timing window — you mashed M1 to
+  fill a bounce bar instead. *(Removed in Update 5.0.)*
 - **Mage Ice heavy → Blizzard:** 50 mana, two seconds of storm riding with
   you that slows everything around you and hits it for **200**.
 - **Bloat** now explodes across **30×30 tiles** for **1000–5000** per enemy.
@@ -194,7 +207,7 @@ in progress simply carries on.
   and are limited to one of each kind per dungeon.
 - Class reworks: Sword / Double Sword, the 85-second grenade, slingshot
   deflects, Bloat / Bone Brute / Jarona Necklace, Earthquake and Tornado, and
-  the Tanker's Ricochet mode.
+  the Tanker's Ricochet mode (removed in Update 5.0).
 - Fixes: red-shrine guardians no longer clip through walls; companions and
   minions no longer get lost; killing a boss that levels you up no longer
   stalls the descent.
@@ -225,13 +238,9 @@ separately for every enemy in a **5×5-tile** blast. Slingshot pebbles with the
 Ricochet perk also kick off walls, and **dashing into one (or parrying next to
 it) deflects it** back out along your aim at 1.9x speed and 1.6x damage.
 
-**Tanker brace modes** — Heavy Dash, Heavy Slam and **Ricochet**: the heavy
-rolls you forward with a **bounce bar** under you. **Mash `LMB`** (tap, on a
-phone) to fill it — it drains on its own. With the bar full, the next enemy
-or wall becomes a **blue shockwave** that bounces you off to keep rolling, and
-the bar empties so you mash again. Meet something with it short and the
-ricochet is missed: **100 stamina gone for one second**. Taking a hit ends the
-roll.
+**Tanker brace modes** — **Heavy Dash** charges forward behind the shield,
+trampling a lane; **Heavy Slam** drives it down in a radial shockwave. (A third
+mode, Ricochet, was removed in Update 5.0.)
 
 **Ninja stance** — `R` swaps **Open Fists** and **Ambush Mode**. In Ambush
 Mode you vanish: enemies lose track of you and wander off (bosses and

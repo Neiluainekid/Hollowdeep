@@ -388,13 +388,6 @@ class Audio2 {
     this.sweep(48, 62, 1.2, 0.06, 'sawtooth');
   }
 
-  mash(level) { this.blip(420 + level * 700, 0.04, 0.06, 'square'); }
-
-  bounceFail() {
-    this.blip(140, 0.3, 0.14, 'sawtooth');
-    this.blip(98, 0.4, 0.1, 'square');
-  }
-
   ward() { this.sweep(600, 1800, 0.3, 0.07, 'sine'); }
 }
 

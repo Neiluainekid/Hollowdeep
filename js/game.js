@@ -3429,42 +3429,6 @@ class Game {
       ctx.restore();
     }
 
-    // Ricochet roll (Update 4.0): the bounce bar under you. Mash M1 to fill
-    // it; full is green and means the next wall or enemy bounces you.
-    if (p.roll) {
-      const r = p.roll;
-      const col = r.flash > 0 ? '#4fa8ff' : r.charged ? '#3dff7a' : 'rgba(143,168,200,.55)';
-      ctx.save();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = r.charged || r.flash > 0 ? 4 : 2;
-      ctx.shadowBlur = r.charged || r.flash > 0 ? 16 : 0;
-      ctx.shadowColor = col;
-      ctx.beginPath(); ctx.arc(x, y, 24 + (r.flash > 0 ? (0.3 - r.flash) * 60 : 0), 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = col;
-      ctx.translate(x + Math.cos(r.dir) * 34, y + Math.sin(r.dir) * 34);
-      ctx.rotate(r.dir);
-      ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill();
-      ctx.restore();
-
-      const bw = 52, bh = 7, bx = x - bw / 2, by = y + 26;
-      ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,.7)';
-      ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
-      ctx.fillStyle = r.charged ? '#3dff7a' : r.meter > 0.66 ? '#c8f06a' : '#ffd479';
-      if (r.charged) { ctx.shadowBlur = 12; ctx.shadowColor = '#3dff7a'; }
-      ctx.fillRect(bx, by, bw * r.meter, bh);
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255,255,255,.35)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
-      ctx.font = '800 10px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = r.charged ? '#3dff7a' : '#ffffff';
-      const tap = this.touch && this.touch.active ? 'TAP' : 'MASH M1';
-      ctx.fillText(r.charged ? 'BOUNCE READY' : tap, x, by + bh + 12);
-      ctx.restore();
-    }
-
     // Double Sword slice: a bright streak along the cut.
     if (p.dashT > 0 && p.dashStrikeDmg > 0 && p.cls.id === 'melee') {
       ctx.save();
@@ -3799,7 +3763,6 @@ class Game {
     if (p.dashLockT > 0) tags.push([`DASH LOCKED · ${p.dashLockT.toFixed(1)}s`, '#ffe6b0']);
     if (p.rootT > 0) tags.push([`ROOTED · ${p.rootT.toFixed(1)}s`, '#8fd14a']);
     if (p.prejudgedT > 0) tags.push([`PREJUDGED — +30% DAMAGE · ${p.prejudgedT.toFixed(1)}s`, '#ff6b52']);
-    if (p.energyDebt) tags.push([`STAMINA -${Math.round(p.energyDebt.amount)} · ${p.energyDebt.t.toFixed(1)}s`, '#ffd479']);
     if (p.ward > 0) tags.push(['MIRROR WARD', '#cfe8ff']);
     if (p.cls.ambush && p.slotDef && p.slotDef.id === 'ambush') {
       tags.push(p.hidden ? ['UNSEEN — NEXT HIT IS AN AMBUSH', '#b8a8ff']

@@ -313,7 +313,7 @@ Object.assign(CLASSES, {
     ],
 
     maxHp: 200,
-    speed: 118,                 // heaviest, slowest thing in the deep
+    speed: 130,                 // still the heaviest thing in the deep; +10% in Update 5.0
     maxEnergy: 120,
     energyRegen: 22,
     damageReduction: 0.25,
@@ -340,12 +340,6 @@ Object.assign(CLASSES, {
           id: 'heavySlam', name: 'Heavy Slam', icon: '⊙', color: '#c8a86a',
           desc: 'Drive the shield down for a heavy radial shockwave.',
         },
-        {
-          // Update 3.0.
-          id: 'ricochet', name: 'Ricochet', icon: '↻', color: '#4fd0a8',
-          // Update 4.0: no more timing window — you mash M1 to fill a bar.
-          desc: 'Heavy rolls you forward. MASH M1 to fill the bounce bar: full, and the next wall or enemy throws you off in a blue shockwave. Hit something with it unfilled and you lose 100 stamina for 1s.',
-        },
       ],
     },
 
@@ -365,7 +359,6 @@ Object.assign(CLASSES, {
     },
 
     onHeavy(p, game, power) {
-      if (p.slotDef.id === 'ricochet') { p.startRoll(game, power); return; }
       if (p.slotDef.id === 'heavyDash') {
         // A committed shoulder-charge: invulnerable, and it flattens a lane.
         p.dashT = 0.34;
@@ -1064,13 +1057,8 @@ const PERKS = [
   },
   {
     id: 'juggernaut', name: 'Juggernaut', icon: '➤', only: 'tanker', shrine: true,
-    desc: 'Heavy Dash, Heavy Slam and the Ricochet roll hit 40% harder.',
+    desc: 'Heavy Dash and Heavy Slam hit 40% harder.',
     apply(p) { p.heavyMul += 0.4; },
-  },
-  {
-    id: 'pinball', name: 'Pinball Wizard', icon: '↻', only: 'tanker', shrine: true,
-    desc: 'Each click fills the ricochet bar 50% more.',
-    apply(p) { p.mashMul = (p.mashMul || 1) + 0.5; },
   },
   {
     id: 'legion', name: 'Legion', icon: '☠', only: 'necromancer', shrine: true,

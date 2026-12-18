@@ -152,7 +152,6 @@ class Player {
     this.manaLockT = 0;                  // mana pinned at zero (Bloat, Earthquake)
     this.hpCap = null;                   // Bloat: health held at 65% for 5s
     this.dashLockT = 0;                  // Double Sword slice: dash disabled
-    this.roll = null;                    // Tanker ricochet roll
     this.dashStrikeDmg = 0;              // heavy dashes that cut a lane
 
     /* ---- Update 4.0 ---- */
@@ -164,12 +163,10 @@ class Player {
     this.rootT = 0;                      // held in place by the Forest Guardian's vines
     this.prejudgedT = 0;                 // Judgement's mark: +30% damage taken
     this.ward = 0;                       // the Glass Saint's ward: hits absorbed
-    this.energyDebt = null;              // a missed ricochet: 100 stamina, back in 1s
     this.bossDmg = 0;                    // ring: extra damage to bosses/minibosses
     this.phoenix = false;                // ring: survive one killing blow per map
     this.phoenixUsed = false;
     this.minionCap = 0;
-    this.mashMul = 1;
 
     this._q = [];   // reusable scratch buffer for spatial queries
   }
@@ -232,14 +229,6 @@ class Player {
     if (this.hpRegen > 0) this.heal(this.hpRegen * dt);
     this.rootT = Math.max(0, this.rootT - dt);
     this.prejudgedT = Math.max(0, this.prejudgedT - dt);
-    // A missed ricochet takes 100 stamina for one second, then gives it back.
-    if (this.energyDebt) {
-      this.energyDebt.t -= dt;
-      if (this.energyDebt.t <= 0) {
-        this.energy = Math.min(this.maxEnergy, this.energy + this.energyDebt.amount);
-        this.energyDebt = null;
-      }
-    }
   }
 
   /* ---------------- Update 4.0: the Ninja's Ambush Mode ----------------
@@ -427,7 +416,6 @@ class Player {
     if (this.slotDef !== before) {
       this.applySlotBonus(before, -1);
       this.applySlotBonus(this.slotDef, +1);
-      this.roll = null;
       // Into Ambush Mode: vanish on the next step, not after the usual wait.
       if (this.slotDef.id === 'ambush') this.hideT = 99;
     }
@@ -626,7 +614,12 @@ class Player {
       p.bag.push(id);
       Gear.equip(p, p, id);
     }
-    if (p.loadout) p.setSlot(data.slot || Seq.FIRST);
+    if (p.loadout) {
+      // A slot removed since the save was written (the Tanker's Ricochet,
+      // gone in Update 5.0) falls back to the first option, not the last.
+      const saved = data.slot || Seq.FIRST;
+      p.setSlot(Seq.clampTo(p.loadout.options, saved) === saved ? saved : Seq.FIRST);
+    }
 
     p.xp = data.xp || 0;
     p.xpNext = xpNeeded(p.level);
@@ -690,8 +683,6 @@ class Player {
     if (this.equipDef) dr = 1 - (1 - dr) * (1 - U.clamp(this.equipDef, 0, 0.6));
     const dmg = Math.max(1, Math.round(n * (1 - dr)));
     this.hp -= dmg;
-    // Getting hit knocks a Tanker out of a ricochet roll.
-    if (this.roll) this.endRoll(game, 'interrupted');
     this.iframes = 0.45;
     this.hurtFlash = 0.35;
     game.fx.addShake(4 + dmg * 0.24);
@@ -739,8 +730,7 @@ class Player {
       this.mana = Math.min(this.maxMana, this.mana + this.cls.manaRegen * this.regenMul * dt);
     }
     for (const k in this.minionCds) this.minionCds[k] = Math.max(0, this.minionCds[k] - dt);
-    // Stamina owed to a missed ricochet does not regenerate back early.
-    if (!this.energyDebt) this.energy = Math.min(this.maxEnergy, this.energy + this.cls.energyRegen * this.regenMul * dt);
+    this.energy = Math.min(this.maxEnergy, this.energy + this.cls.energyRegen * this.regenMul * dt);
 
     this.aim = U.angle(this.x, this.y, game.mouseWorld.x, game.mouseWorld.y);
 
@@ -750,9 +740,7 @@ class Player {
     const len = Math.hypot(ix, iy);
     if (len > 0) { ix /= len; iy /= len; this.facing = Math.atan2(iy, ix); }
 
-    if (this.roll) {
-      this.updateRoll(dt, game);
-    } else if (this.dashT > 0) {
+    if (this.dashT > 0) {
       this.dashT = Math.max(0, this.dashT - dt);
       // Guard the fractional power: a negative base here yields NaN and would
       // poison the player's position for the rest of the run.
@@ -777,8 +765,8 @@ class Player {
       this.vy = U.damp(this.vy, target.y, 0.35, dt);
     }
 
-    if (!this.roll) moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
-    if (len > 0 || this.dashT > 0 || this.roll) this.bob += dt * (this.dashT > 0 || this.roll ? 22 : 11);
+    moveWithCollision(this, this.vx * dt, this.vy * dt, game.dungeon);
+    if (len > 0 || this.dashT > 0) this.bob += dt * (this.dashT > 0 ? 22 : 11);
 
     // --- parry ---
     if (input.parry || input.parryPressed) {
@@ -794,7 +782,7 @@ class Player {
       const cost = mob.cost * this.mobCostMul;
       if (this.dashLockT > 0) {
         game.fx.text(this.x, this.y - 30, `dash locked ${this.dashLockT.toFixed(1)}s`, '#8fa0b8', 12);
-      } else if (this.mobCd <= 0 && this.dashT <= 0 && !this.roll && this.energy >= cost) {
+      } else if (this.mobCd <= 0 && this.dashT <= 0 && this.energy >= cost) {
         this.energy -= cost;
         this.dashT = mob.time;
         this.dashDir = len > 0 ? Math.atan2(iy, ix) : this.aim;
@@ -806,14 +794,6 @@ class Player {
     }
 
     // --- attacks ---
-    // Mid-roll, M1 is the ricochet timing button, not an attack.
-    if (this.roll) {
-      if (input.lPressed) this.rollPress(game);
-      input.lPressed = false;
-      input.rPressed = false;
-      if (this.swing) { this.swing.t += dt; if (this.swing.t >= this.swing.dur) this.swing = null; }
-      return;
-    }
     if ((input.mouseR || input.rPressed) && !this.charging && this.attackCd <= 0 && this.dashT <= 0) {
       this.charging = true;
       this.chargeT = 0;
@@ -931,140 +911,6 @@ class Player {
       else game.fx.addShake(4);
     }
     if (shield > 0 && this.dashT <= 0) this.dashStrikeDmg = 0;
-  }
-
-  /* ---------------- Tanker ricochet roll — reworked in Update 4.0 ----------------
-     The heavy launches a rolling dash. While you roll, MASH M1: every click
-     fills the bounce bar, and the bar drains on its own. With the bar full,
-     the next wall or enemy you meet throws you off in a blue shockwave and
-     you keep rolling — the bar empties, so you mash again for the next one.
-     Meet something with the bar short and the ricochet is missed: you lose
-     100 stamina for one second. Roll into open air and it simply ends. */
-
-  startRoll(game, power) {
-    this.roll = {
-      dir: this.aim, speed: 520, seg: 0, chain: 0,
-      meter: 0, charged: false, flash: 0,
-      dmg: 34 * power * this.power * this.heavyMul,
-      wave: 46 * power * this.power * this.heavyMul,
-    };
-    this.charging = false;
-    game.fx.ring(this.x, this.y, 22, '#4fd0a8', 18);
-    game.fx.text(this.x, this.y - 40, 'MASH M1!', '#3dff7a', 14);
-    game.audio.swordSwing(true);
-  }
-
-  endRoll(game, why) {
-    if (!this.roll) return;
-    if (why === 'interrupted') game.fx.text(this.x, this.y - 34, 'ROLL BROKEN', '#8fa0b8', 13);
-    this.roll = null;
-    this.vx *= 0.3; this.vy *= 0.3;
-  }
-
-  rollPress(game) {
-    const r = this.roll;
-    if (!r || r.charged) return;
-    r.meter = Math.min(1, r.meter + 0.17 * this.mashMul);
-    game.audio.mash(r.meter);
-    if (r.meter >= 1) {
-      r.charged = true;
-      game.fx.ring(this.x, this.y, 20, '#3dff7a', 14);
-      game.fx.text(this.x, this.y - 40, 'BOUNCE READY', '#3dff7a', 13);
-    }
-  }
-
-  missRicochet(game) {
-    const amount = Math.min(100, this.energy);
-    this.energy -= amount;
-    this.energyDebt = { amount, t: 1 };
-    game.fx.text(this.x, this.y - 36, 'RICOCHET MISSED  -100', '#ffd479', 14);
-    game.audio.bounceFail();
-  }
-
-  updateRoll(dt, game) {
-    const r = this.roll;
-    const dun = game.dungeon;
-    r.seg += dt;
-    r.flash = Math.max(0, r.flash - dt);
-    if (!r.charged) r.meter = Math.max(0, r.meter - dt * 0.45);
-    const cos = Math.cos(r.dir), sin = Math.sin(r.dir);
-
-    // Roll.
-    const want = r.speed * dt;
-    const ox = this.x, oy = this.y;
-    this.vx = cos * r.speed; this.vy = sin * r.speed;
-    moveWithCollision(this, cos * want, sin * want, dun);
-    const blockedX = Math.abs((this.x - ox) - cos * want) > 0.5;
-    const blockedY = Math.abs((this.y - oy) - sin * want) > 0.5;
-    if (Math.random() < dt * 30) {
-      game.fx.spark(this.x, this.y, {
-        count: 2, color: r.charged ? ['#3dff7a', '#dfe9f5'] : ['#8fa8c8', '#dfe9f5'],
-        speedMax: 60, lifeMax: 0.3, sizeMax: 3,
-      });
-    }
-
-    // Anything we are running into, in front of us.
-    let touching = null, best = Infinity;
-    for (const e of game.enemyHash.query(this.x, this.y, this.radius + 70, this._q)) {
-      if (e.dead) continue;
-      const gap = U.dist(this.x, this.y, e.x, e.y) - e.radius - this.radius;
-      if (gap > 3 || gap >= best) continue;
-      if (Math.abs(U.angleDiff(r.dir, U.angle(this.x, this.y, e.x, e.y))) > 1.2) continue;
-      touching = e; best = gap;
-    }
-
-    if (!touching && !blockedX && !blockedY) {
-      if (r.seg > 1.7) this.endRoll(game, 'spent');   // rolled into open air
-      return;
-    }
-
-    // Contact. Whatever we hit takes the roll either way.
-    if (touching) {
-      touching.takeDamage(r.dmg, game, this.x, this.y, 420, false, 'player');
-      touching.stun = Math.max(touching.stun, 0.5);
-    }
-
-    if (!r.charged) {
-      game.fx.addShake(6);
-      game.audio.impact(true);
-      this.missRicochet(game);
-      this.endRoll(game, 'bump');
-      return;
-    }
-
-    // Full bar: a blue shockwave, and off we go again.
-    r.chain++;
-    r.charged = false;
-    r.meter = 0;
-    r.seg = 0;
-    r.flash = 0.3;
-    r.speed = Math.min(860, r.speed * 1.07);
-    for (const e of game.enemyHash.query(this.x, this.y, 96, [])) {
-      if (e.dead || U.dist(this.x, this.y, e.x, e.y) > 96 + e.radius) continue;
-      e.takeDamage(r.wave, game, this.x, this.y, 520, false, 'player');
-      e.stun = Math.max(e.stun, 0.6);
-    }
-    game.fx.ring(this.x, this.y, 52, '#4fa8ff', 30);
-    game.fx.spark(this.x, this.y, {
-      count: 22, color: ['#8fd4ff', '#ffffff', '#4fa8ff'], speedMax: 320, lifeMax: 0.5, sizeMax: 4,
-    });
-    game.fx.text(this.x, this.y - 40, r.chain > 1 ? `RICOCHET x${r.chain}` : 'RICOCHET', '#8fd4ff', 16);
-    game.fx.addShake(9);
-    game.impactFreeze(0.05);
-    game.audio.parryHit();
-    this.iframes = Math.max(this.iframes, 0.18);
-
-    if (touching) {
-      // Off the body, and toward the next victim if there is one.
-      const next = game.enemyHash.nearest(this.x, this.y, 320,
-        o => !o.dead && o !== touching && game.dungeon.lineOfSight(this.x, this.y, o.x, o.y));
-      r.dir = next ? U.angle(this.x, this.y, next.x, next.y)
-        : U.angle(touching.x, touching.y, this.x, this.y);
-    } else {
-      // Off the wall: reflect across whichever face stopped us.
-      if (blockedX) r.dir = Math.PI - r.dir;
-      if (blockedY) r.dir = -r.dir;
-    }
   }
 
   /* ---------------- Update 3.0: slingshot deflect ----------------
