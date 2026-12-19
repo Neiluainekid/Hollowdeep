@@ -132,6 +132,15 @@ const MAPS = [
       { type: 'tank', tiers: [2, 3] },
       { type: 'battleship', tiers: [4, 4], dock: true },
     ],
+    /* Update 5.0: three more minibosses hold yards of their own, each
+       themed, each dropping a unique accessory. Chosen after everything
+       else on a stream of their own (Dungeon.placeLateYards), and only in a
+       run built with Shrines.MINIBOSS_POOLS.DAYZEE. */
+    lateYards: [
+      { type: 'gunship', tiers: [1, 2], theme: 'helipad', label: 'HELIPAD' },
+      { type: 'vatborn', tiers: [3, 3], theme: 'vats', label: 'DECON VATS' },
+      { type: 'exo', tiers: [4, 5], theme: 'range', label: 'TEST RANGE 7' },
+    ],
     gateLine: 'The command bunker. The Colonel is still giving orders. Press E when you are ready.',
     intro: 'Day-ZEE — The Fallen Base',
     companions: ['disgraced', 'switcher', 'medic', 'sergeant', 'dunn', 'hazel', 'dockhand'],

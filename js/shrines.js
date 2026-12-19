@@ -120,13 +120,20 @@ const MINIBOSSES_DAYZEE = ['abomination', 'abomination', 'colossus', 'hexknight'
 /* Update 5.0: five more answer the corrupted shrines of the two deep stages
    (js/bosses3.js). Purple shrines keep the original three. */
 const MINIBOSSES_DEEP = MINIBOSSES.concat(['glassmatriarch', 'leviathan', 'forgemaster', 'sporequeen', 'headsman']);
-// The save field that marks a run built with the deeper pool; a save without
-// it rolls its corrupted shrines from the old one, so nothing it rolled changes.
-const MINIBOSS_POOL = 2;
+/* Update 5.0: two more answer Day-ZEE's corrupted shrines, alongside the
+   Abomination (js/bosses4.js). Its purple shrines keep their old pool. */
+const MINIBOSSES_DAYZEE_5 = MINIBOSSES_DAYZEE.concat(['ravager', 'ravager', 'warlord', 'warlord']);
+/* Which corrupted-shrine pools a run was built with, saved as
+   world.minibossPool. A save without the field is LEGACY; one that says
+   DEEP predates Day-ZEE's new pool (and its placed minibosses). Either way
+   it rolls exactly what it rolled before, so nothing it rolled changes. */
+const MINIBOSS_POOLS = { LEGACY: 1, DEEP: 2, DAYZEE: 3 };
+const MINIBOSS_POOL = MINIBOSS_POOLS.DAYZEE;
 
 const Shrines = {
   CLASS_COUNT: CLASS_SHRINES.length,
   MINIBOSS_POOL,
+  MINIBOSS_POOLS,
 
   byNumber(n) { return Seq.get(CLASS_SHRINES, Seq.clampTo(CLASS_SHRINES, n)); },
   byId(id) { return CLASS_SHRINES.find(s => s.id === id) || null; },
@@ -152,11 +159,13 @@ const Shrines = {
     return list[Math.floor((rng ? rng() : Math.random()) * list.length)];
   },
 
-  // Corrupted shrines: the same single draw, from the deeper pool in the two
-  // deep stages unless the run was saved before it existed (`legacy`).
-  rollCorruptMiniboss(rng, mapNumber = 1, legacy = false) {
-    if (mapNumber >= 3 || legacy) return Shrines.rollMiniboss(rng, mapNumber);
-    return MINIBOSSES_DEEP[Math.floor((rng ? rng() : Math.random()) * MINIBOSSES_DEEP.length)];
+  // Corrupted shrines: the same single draw, from the newer pools unless the
+  // run was saved before they existed (`pool`, one of MINIBOSS_POOLS).
+  rollCorruptMiniboss(rng, mapNumber = 1, pool = MINIBOSS_POOL) {
+    const list = mapNumber >= 3
+      ? (pool >= MINIBOSS_POOLS.DAYZEE ? MINIBOSSES_DAYZEE_5 : MINIBOSSES_DAYZEE)
+      : (pool >= MINIBOSS_POOLS.DEEP ? MINIBOSSES_DEEP : MINIBOSSES);
+    return list[Math.floor((rng ? rng() : Math.random()) * list.length)];
   },
 
   // Icon + colour for a prop type, shared by the world, HUD and both maps so

@@ -11,6 +11,8 @@
 const TILE = 34;
 const T = { WALL: 0, FLOOR: 1, WATER: 2, PILLAR: 3, RUBBLE: 4 };
 const SOLID = [true, false, false, true, false];
+// Update 5.0: the late yards' floors, in tiles (Dungeon.shapeYard).
+const YARD = { vatCore: 2.4, vatSmall: 1.4, clear: 4.5 };
 
 /* Region palettes and enemy tables now live per-map in maps.js. */
 
@@ -43,14 +45,15 @@ class Dungeon {
   /* `opts.legacyCages`: rebuild a save made before Update 5.0 exactly as it
      was made, every cage it had still standing (see placeStageCages).
      `opts.legacyJohn`: a save made before Grumpy Joe keeps its John Space.
-     `opts.legacyMinibosses`: a save made before the deeper corrupted-shrine
-     pool rolls its corrupted shrines from the old one. */
+     `opts.minibossPool`: which corrupted-shrine pools the run was built
+     with (Shrines.MINIBOSS_POOLS); an older save rolls from the old ones,
+     and only a run built with Day-ZEE's has its late yards. */
   constructor(seed, map = MAPS[0], opts = {}) {
     this.seed = seed;
     this.map = map;
     this.legacyCages = !!opts.legacyCages;
     this.legacyJohn = !!opts.legacyJohn;
-    this.legacyMinibosses = !!opts.legacyMinibosses;
+    this.minibossPool = opts.minibossPool || Shrines.MINIBOSS_POOL;
     this.regions = map.regions;
     this.rng = U.rng(seed);
     this.w = map.w;
@@ -459,6 +462,7 @@ class Dungeon {
     this.placeLateProps();
     this.placePurpleShrines();
     this.placeStageCages();
+    this.placeLateYards();
     this.buildArena();
   }
 
@@ -543,6 +547,67 @@ class Dungeon {
       free.splice(free.indexOf(room), 1);
       room.hasCage = true;
       this.props.push({ type: 'cage', ...this.spotIn(room, 1, r), room, used: false, npc: kind });
+    }
+  }
+
+  /* Update 5.0: Day-ZEE's late yards (MAPS[].lateYards): the Gunship's
+     helipad, the Vatborn's decon vats, the EXO's test range. Each takes a
+     combat room in its band that holds nothing else, on a seeded stream of
+     its own, after every prop is placed — so no prop, and no prop index,
+     moves. The yard's floor is reworked (crates off the pad, the vats
+     flooded), its miniboss waits in the middle, and a third of the room's
+     enemies stay on as hangers-on, like the war machines' yards.
+     A save built before the yards (minibossPool below DAYZEE) is rebuilt
+     without them, exactly as it was. */
+  placeLateYards() {
+    this.yards = [];
+    if (!this.map.lateYards || this.minibossPool < Shrines.MINIBOSS_POOLS.DAYZEE) return;
+    const r = U.rng((this.seed ^ 0x7a2d5) >>> 0);
+    // A chest or a fountain can share a yard; a shrine, cage or stall cannot.
+    const busy = new Set(this.props.filter(p => p.type !== 'chest' && p.type !== 'fountain').map(p => p.room));
+    if (this.johnSpot) busy.add(this.johnSpot.room);
+    const open = room => room.kind === 'combat' && !room.arena && !busy.has(room);
+    for (const y of this.map.lateYards) {
+      let pool = this.rooms.filter(room => open(room)
+        && room.tier >= y.tiers[0] && room.tier <= y.tiers[1] && room.w >= 12 && room.h >= 11);
+      if (!pool.length) {
+        // Nothing free and big enough in band: the roomiest of the nearest.
+        const off = (room) => Math.max(0, y.tiers[0] - room.tier, room.tier - y.tiers[1]);
+        const near = this.rooms.filter(room => open(room) && room.w >= 10 && room.h >= 9);
+        const best = Math.min(...near.map(off));
+        pool = near.filter(room => off(room) === best).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 3);
+      }
+      if (!pool.length) continue;
+      const room = pool[r.int(0, pool.length)];
+      busy.add(room);
+      room.arena = y.type;
+      room.yard = y.theme;
+      this.shapeYard(room, y.theme);
+      room.spawns = [{ type: y.type, x: room.wx, y: room.wy, elite: false, threat: room.threat }]
+        .concat(room.spawns.slice(0, Math.ceil(room.spawns.length / 3)));
+      this.yards.push({ room, type: y.type, theme: y.theme, label: y.label });
+    }
+  }
+
+  // A late yard's floor: the pad and the range are cleared of crates; the
+  // vats are one deep tank in the middle and four smaller ones round it.
+  shapeYard(room, theme) {
+    const fill = (cx, cy, rad, from, to) => {
+      for (let ty = Math.floor(cy - rad); ty <= Math.ceil(cy + rad); ty++)
+        for (let tx = Math.floor(cx - rad); tx <= Math.ceil(cx + rad); tx++)
+          if (U.dist(tx, ty, cx, cy) <= rad && from.includes(this.at(tx, ty))
+            && tx >= room.x && ty >= room.y && tx < room.x + room.w && ty < room.y + room.h) this.set(tx, ty, to);
+    };
+    if (theme === 'vats') {
+      // Remembered (in tiles) so the renderer can rim each tank.
+      const open = [T.FLOOR, T.RUBBLE, T.PILLAR];
+      room.vats = [{ x: room.cx, y: room.cy, r: YARD.vatCore }];
+      for (const [fx, fy] of [[0.17, 0.2], [0.83, 0.2], [0.17, 0.8], [0.83, 0.8]]) {
+        room.vats.push({ x: room.x + room.w * fx, y: room.y + room.h * fy, r: YARD.vatSmall });
+      }
+      for (const v of room.vats) fill(v.x, v.y, v.r, open, T.WATER);
+    } else {
+      fill(room.cx, room.cy, YARD.clear, [T.PILLAR, T.RUBBLE], T.FLOOR);
     }
   }
 
@@ -738,7 +803,7 @@ class Dungeon {
       this.props.push({
         type: 'corruptshrine', ...this.spotIn(room, 1),
         room, used: false, active: false, guard: null,
-        minibossType: Shrines.rollCorruptMiniboss(r, this.map.number, this.legacyMinibosses),
+        minibossType: Shrines.rollCorruptMiniboss(r, this.map.number, this.minibossPool),
       });
     }
   }

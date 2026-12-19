@@ -26,7 +26,8 @@
    The rest of the 100 are a military line for Day-ZEE (16 armor, 16 boots,
    16 gauntlets, all above the old Starforged ceiling) and 24 new rings. Two
    more pieces are never sold anywhere: the Battle Tank and the Battleship
-   each drop one, once. */
+   each drop one, once. Update 5.0 adds three more of those, from the
+   Gunship, the Vatborn and the EXO-7 in their own yards. */
 'use strict';
 
 const ITEM_SLOTS = [
@@ -187,6 +188,23 @@ const UNIQUE_ITEMS = [
     id: 'broadside-gauntlets', slot: 'gauntlets', name: 'Broadside Gauntlets', rarity: 'unique', unique: true,
     price: 0, dmg: 0.55, critBonus: 0.1,
     desc: 'Dropped by the Battleship. +55% damage and +10% critical chance. Never sold.',
+  },
+  /* Update 5.0: the late yards' three (js/bosses4.js). The ring's speed
+     rides on the item, like the boots', so it works on a companion too. */
+  {
+    id: 'pilot-wings', slot: 'ring', name: 'Gunship Pilot\'s Wings', rarity: 'unique', unique: true,
+    price: 0, ring: { kind: 'crit', value: 0.3 }, speed: 0.15,
+    desc: 'Dropped by the Gunship. +30% critical chance and +15% movement speed. Never sold.',
+  },
+  {
+    id: 'vat-catalyst', slot: 'modifier', name: 'Vat Catalyst', rarity: 'unique', unique: true,
+    price: 0, mod: { kind: 'poison', value: 48, tier: 5, color: '#9cff5a' },
+    desc: 'Dropped by the Vatborn. Poison: each hit adds a stack — 48 a second per stack, up to 5, for 4 seconds. Never sold.',
+  },
+  {
+    id: 'exo-frame', slot: 'armor', name: 'EXO-7 Servo Frame', rarity: 'unique', unique: true,
+    price: 0, def: 0.3, bonusHp: 100,
+    desc: 'Dropped by the EXO-7. Take 30% less damage and +100 maximum health. Never sold.',
   },
 ];
 
@@ -362,9 +380,15 @@ const Gear = {
     return item.mod ? 'their hits and shots carry it' : '';
   },
 
-  // What a ring does on a companion, for the inventory card.
+  // What a ring does on a companion, for the inventory card. A unique
+  // ring's own movement speed (Update 5.0) is added on the end.
   companionRingDesc(item) {
     if (!item.ring) return '';
+    const base = this.companionRingKindDesc(item);
+    return item.speed ? `${base}, +${Math.round(item.speed * 100)}% speed` : base;
+  },
+
+  companionRingKindDesc(item) {
     const { kind, value } = item.ring;
     const pct = v => `${Math.round(v * 100)}%`;
     switch (kind) {
@@ -456,7 +480,7 @@ const Shop = {
     if (!stock.includes('jarona-necklace') && r.chance(0.4)) stock.push('jarona-necklace');
     // Update 4.0: every peddler keeps a couple of modifiers behind the counter,
     // pricier ones the deeper you go.
-    const mods = ACCESSORIES.filter(a => a.slot === 'modifier' && a.mod.tier <= mapNumber + 1);
+    const mods = ACCESSORIES.filter(a => a.slot === 'modifier' && !a.unique && a.mod.tier <= mapNumber + 1);
     for (let i = 0; i < 2 + (mapNumber > Maps.FIRST ? 1 : 0) && mods.length; i++) {
       stock.push(mods.splice(r.int(0, mods.length), 1)[0].id);
     }

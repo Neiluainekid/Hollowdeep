@@ -6,12 +6,12 @@
    loaded plays as normal. Saves live in localStorage and are untouched. */
 'use strict';
 
-const CACHE = 'hollowdeep-v13';
+const CACHE = 'hollowdeep-v14';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/util.js', './js/spatial.js', './js/save.js', './js/maps.js', './js/items.js',
   './js/dungeon.js', './js/art.js', './js/shrines.js', './js/npcs.js', './js/summons.js',
-  './js/weapons.js', './js/entities.js', './js/bosses.js', './js/bosses2.js', './js/bosses3.js', './js/dialogue.js',
+  './js/weapons.js', './js/entities.js', './js/bosses.js', './js/bosses2.js', './js/bosses3.js', './js/bosses4.js', './js/dialogue.js',
   './js/platform.js', './js/touch.js',
   './js/audio.js', './js/game.js', './js/main.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',

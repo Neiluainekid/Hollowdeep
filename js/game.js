@@ -314,7 +314,7 @@ class Game {
     this.fx.clear();
     // A save from before Update 5.0 is rebuilt with every cage it had.
     this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def,
-      { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn, legacyMinibosses: !!opts.legacyMinibosses });
+      { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn, minibossPool: opts.minibossPool });
     this.exploreCanvas = null;    // rebuilt lazily at the new map's size
 
     if (opts.fresh) {
@@ -415,9 +415,10 @@ class Game {
         // Update 5.0: Grumpy Joe. A save without this is older and keeps
         // its John Space (Dungeon opts.legacyJohn).
         ...(d.legacyJohn ? {} : { joe: this.saveGrumpyJoe() }),
-        // Update 5.0: the deeper corrupted-shrine pool. A save without this
-        // rolls its corrupted shrines from the old pool (Dungeon opts.legacyMinibosses).
-        ...(d.legacyMinibosses ? {} : { minibossPool: Shrines.MINIBOSS_POOL }),
+        // Update 5.0: which corrupted-shrine pools (and late yards) the map
+        // was built with. A save without this rolls its corrupted shrines
+        // from the old pool (Dungeon opts.minibossPool).
+        ...(d.minibossPool > Shrines.MINIBOSS_POOLS.LEGACY ? { minibossPool: d.minibossPool } : {}),
       },
       companions: this.companions.filter(c => !c.dead).map(c => c.serialize()),
     };
@@ -441,8 +442,8 @@ class Game {
     const player = Player.restore(data.player);
     const legacyCages = !(data.world && data.world.cageLimit);
     const legacyJohn = !(data.world && data.world.joe);
-    const legacyMinibosses = !(data.world && data.world.minibossPool);
-    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages, legacyJohn, legacyMinibosses });
+    const minibossPool = (data.world && data.world.minibossPool) || Shrines.MINIBOSS_POOLS.LEGACY;
+    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages, legacyJohn, minibossPool });
 
     // Re-apply the deltas on top of the regenerated world.
     const w = data.world || {};
@@ -2586,6 +2587,8 @@ class Game {
     ctx.translate(-Math.round(this.cam.x) + this.fx.shakeX, -Math.round(this.cam.y) + this.fx.shakeY);
 
     this.drawTiles(ctx);
+    // Update 5.0: painted on the floor itself — the late yards' markings (js/bosses4.js).
+    if (Art.floorlay) Art.floorlay(ctx, this);
     for (const z of this.zones) z.draw(ctx, this.time);   // under everything
     this.drawProps(ctx);
     for (const pk of this.pickups) pk.draw(ctx);

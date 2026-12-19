@@ -219,8 +219,8 @@ parry, red is still dodge.
 ### New minibosses
 
 Five more answer the **corrupted shrines** of Tripolisis and Sarapolis, so a
-corrupted shrine there now wakes one of eight instead of three (Day-ZEE's and
-the purple shrines' pools are unchanged). Each follows the miniboss rules —
+corrupted shrine there now wakes one of eight instead of three (the purple
+shrines' pools are unchanged; Day-ZEE's is below). Each follows the miniboss rules —
 50,000 HP, too heavy to knock back, root, fling, freeze or execute, only the
 gold HEAVY parries, into the rhythm break — strings light moves into a
 telegraphed HEAVY, and has one thing of its own:
@@ -249,6 +249,50 @@ telegraphed HEAVY, and has one thing of its own:
 - **Saves.** A run saved before this keeps rolling its corrupted shrines from
   the old three, so nothing it rolled changes; the dungeon, its props and
   their indices are untouched either way.
+
+Five more are **Day-ZEE's**. Two answer its corrupted shrines alongside the
+Abomination (a corrupted shrine there now wakes the Abomination or one of
+these two most of the time, the Colossus or the Hex Knight now and then);
+three hold **yards of their own**, like the Battle Tank's motor pool and the
+Battleship's dry dock, and each of those drops a **unique accessory** no
+peddler sells — kill a second one and it pays 1500 coins instead. Same
+miniboss rules, same light-into-HEAVY strings, one thing of its own each:
+
+- **The Ravager** — *Failed Super-Soldier* (corrupted shrines). **Adrenal
+  rage:** every blow it takes fills it (its veins show how full); full, it
+  goes **BERSERK** for 7 s, faster in foot and fist. **Parrying its HEAVY
+  drains the rage.** Leaps, hurls concrete, pounds out shockwaves.
+- **Major Grave** — *Commanding Officer, Deceased* (corrupted shrines).
+  **Chain of command:** he calls a squad (infected grunts, riot zombies,
+  machine gunners — a gold ring under each), then gives it orders every few
+  seconds: **FIX BAYONETS!** (they frenzy) and **SUPPRESSING FIRE!** (they all
+  fire on you). No squad left: he calls in **reinforcements**. Kill the squad,
+  then the officer. Saber, sidearm, a walking artillery carpet.
+- **Gunship** — *Black Widow, Still Flying* — on the **helipad** (Motor Pool
+  or the Barracks). **Searchlight:** the light turns after you; stand in it
+  and you are **LOCKED ON** (the brackets close on you) and a homing rocket
+  salvo follows. Chain gun, rockets, strafing runs, napalm, rotor wash if you
+  crowd it, a **Hellfire** and a **dive** as its HEAVIES. Drops *Gunship
+  Pilot's Wings*.
+- **The Vatborn** — *What Grew in Tank Nine* — in the **decon vats** of the
+  Quarantine Zone. **Regrowth:** it heals while it stands in liquid, and at
+  each new phase it sinks back into its vat — draw it out to finish it. Acid
+  spit, toxic bursts, acid rain, a lashing tendril, **engulf**. Drops the
+  *Vat Catalyst*.
+- **EXO-7** — *Project Juggernaut* — on **Test Range 7** (Dry Dock or Command
+  Bunker). **Heat:** every move heats the suit, a parried HEAVY most of all;
+  overheated, it **vents** (a marked blast around it) and stands shut down for
+  3.5 s taking 50% more. Servo punches, autocannon, micro-missiles, a flamer,
+  a railgun, jump jets, **overload** and **ram**. Drops the *EXO-7 Servo
+  Frame*.
+- The yards are marked on the floor — the pad, the hazard-striped range, the
+  glowing vats — with their names stencilled on. The three greet you when
+  they first see you; all five have lines on each phase, before a HEAVY and
+  as they fall.
+- **Saves.** A run saved before this keeps Day-ZEE's old corrupted-shrine pool
+  and has no new yards, so it loads exactly as it was. In a new run the yards
+  are chosen after everything else on their own seeded stream and add no
+  props, so every prop keeps its index.
 
 ### Tanker
 
@@ -691,6 +735,11 @@ rhythm break.
 | **Forgemaster** | Tripolisis and Sarapolis corrupted shrines | hammer · embers · anvil shockwaves · slag rain · **forge slam** · **quench charge**. The forge overflows: marked molten eruptions around you, faster each phase |
 | **Mycelid Queen** | Tripolisis and Sarapolis corrupted shrines | lash · spore volley · spore burst · Spore Tide (find a clear pool) · raises Spore Puffers · **crush**. Takes 40% damage while a puffer she raised lives |
 | **Ashen Headsman** | Tripolisis and Sarapolis corrupted shrines | chop · axe throw · guillotine line · **sentence** · **march**. At half health: ash bolts · sweeping beam · marked ring of fire · **execution** (blinks to your side first) · **ash march** |
+| **The Ravager** | Day-ZEE's corrupted shrines | maul · hurled concrete · ground pound · leap smash · **crush** · **rampage**. Blows it takes fill its rage; full, it goes BERSERK (faster). Parrying its HEAVY drains it |
+| **Major Grave** | Day-ZEE's corrupted shrines | saber · sidearm · artillery carpet · calls a squad · **court-martial** · **bayonet charge**. Orders his squad: FIX BAYONETS (frenzy), SUPPRESSING FIRE (volley); none left, reinforcements |
+| **Gunship** | Day-ZEE, the helipad | chain gun · rockets · strafing run · napalm · rotor wash up close · **Hellfire** · **dive**. Its searchlight hunts you: held in it, LOCKED ON, rocket salvo. Drops *Gunship Pilot's Wings* |
+| **The Vatborn** | Day-ZEE, the decon vats | lash · acid spit · toxic burst · acid rain · **engulf** · **slither**. Regrows while it stands in liquid; sinks back into its vat at each new phase. Drops the *Vat Catalyst* |
+| **EXO-7** | Day-ZEE, Test Range 7 | servo punch · autocannon · micro-missiles · flamer · railgun · jump jets · **overload** · **ram**. Its moves heat it (a parried HEAVY most); overheated it vents and stands shut down, taking 50% more. Drops the *EXO-7 Servo Frame* |
 
 ## Bosses
 
@@ -900,12 +949,25 @@ of their pages. Items that do nothing for a companion, and the totem, say so.
 | **Gauntlets** | Damage |
 | **Modifier** | What your hits do: burn, frost, chain lightning, poison, bleed, hex, or chaos (enemies attack each other). Your own weapon — or, on a companion, their hits and shots (Update 5.0) |
 
-There are **200 accessories** (and two uniques). The original hundred: 25 per
+There are **200 accessories** (and five uniques). The original hundred: 25 per
 slot, the first 24 of each non-ring slot climbing a material ladder from Rag
 to Starforged, plus one named legendary each. Update 4.0 added 28 modifiers
 (seven families, four strengths, 1000–5000 coins), 16 each of military armor,
 boots and gauntlets (Kevlar to Doomsday, sold from Sarapolis on), and 24 rings.
-Every peddler keeps a few modifiers behind the counter. The **Hollow Peddler** keeps a stall in the entrance hall of every map
+Every peddler keeps a few modifiers behind the counter.
+
+The **uniques** are never sold: each drops once from one of Day-ZEE's placed
+minibosses (a second kill pays 1500 coins instead).
+
+| Unique | Slot | Drops from | Gives |
+|---|---|---|---|
+| *Tank Commander's Treads* | Boots | Battle Tank | +30% movement speed, 12% less damage taken |
+| *Broadside Gauntlets* | Gauntlets | Battleship | +55% damage, +10% critical chance |
+| *Gunship Pilot's Wings* | Ring | Gunship | +30% critical chance, +15% movement speed (both work on a companion too) |
+| *Vat Catalyst* | Modifier | The Vatborn | Poison: 48 a second per stack, up to 5, for 4 s — stronger than any sold vial |
+| *EXO-7 Servo Frame* | Armor | EXO-7 | 30% less damage taken, +100 maximum health |
+
+The **Hollow Peddler** keeps a stall in the entrance hall of every map
 and one or two more deeper in (`$` on the map); each stocks nine or so pieces,
 and what you buy is gone from that stall for good. Chests sometimes hold an
 accessory too.
@@ -1007,6 +1069,7 @@ js/entities.js    player, enemies, projectiles, pickups
 js/bosses.js      Day-ZEE bestiary, minibosses, boss kits, beams (Update 4.0)
 js/bosses2.js     purple-shrine bosses, shockwaves and the Radiance flood (4.1)
 js/bosses3.js     five more corrupted-shrine minibosses for the deep stages (5.0)
+js/bosses4.js     five Day-ZEE minibosses: two from its shrines, three in yards (5.0)
 js/dialogue.js    companion lines (4.1)
 js/audio.js       synthesised sound effects and the music sequencer
 js/platform.js    fullscreen, the mobile zoom guard, service-worker registration
