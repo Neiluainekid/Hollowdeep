@@ -66,6 +66,38 @@
     Skip <span aria-hidden="true">▸▸</span>
   </button>
 
+  <!-- ============ SANDBOX (Update 5.0, js/sandbox.js) ============
+       Its toggle, its side panel (six tabs, filled from the game's own
+       tables) and the bar for the tool in hand. Shown only in Sandbox mode;
+       above the touch layer, under the menus. -->
+  <div id="sandbox" class="hidden">
+    <button id="sbToggle" class="sb-toggle hidden" type="button" aria-controls="sbPanel" aria-expanded="false">
+      Sandbox <kbd>B</kbd>
+    </button>
+    <aside id="sbPanel" class="sb-panel hidden" aria-label="Sandbox">
+      <header class="sb-head">
+        <h2>Sandbox</h2>
+        <button class="sb-btn" id="sbPause" type="button" aria-pressed="false">Pause</button>
+        <button class="sb-close" id="sbClose" type="button" aria-label="Close the sandbox panel" title="Close (B or Esc)">✕</button>
+      </header>
+      <div class="sb-tabs" id="sbTabs" role="tablist" aria-label="Sandbox sections"></div>
+      <div class="sb-panes">
+        <div class="sb-pane" id="sbPane-companions" role="tabpanel" aria-labelledby="sbTab-companions" tabindex="0"></div>
+        <div class="sb-pane hidden" id="sbPane-enemies" role="tabpanel" aria-labelledby="sbTab-enemies" tabindex="0"></div>
+        <div class="sb-pane hidden" id="sbPane-bosses" role="tabpanel" aria-labelledby="sbTab-bosses" tabindex="0"></div>
+        <div class="sb-pane hidden" id="sbPane-obstacles" role="tabpanel" aria-labelledby="sbTab-obstacles" tabindex="0"></div>
+        <div class="sb-pane hidden" id="sbPane-environment" role="tabpanel" aria-labelledby="sbTab-environment" tabindex="0"></div>
+        <div class="sb-pane hidden" id="sbPane-fun" role="tabpanel" aria-labelledby="sbTab-fun" tabindex="0"></div>
+      </div>
+      <p class="sb-status" id="sbStatus" role="status" aria-live="polite">Everything here goes into the arena at once.</p>
+    </aside>
+    <div id="sbTool" class="sb-tool hidden" role="group" aria-label="Tool in hand">
+      <span>Placing <b id="sbToolName">Wall</b> — <span id="sbToolHint"></span></span>
+      <button class="sb-btn sb-primary" id="sbToolPlace" type="button">Place here</button>
+      <button class="sb-btn" id="sbToolStop" type="button" aria-label="Put the tool down">✕</button>
+    </div>
+  </div>
+
   <!-- ============ TITLE / CLASS SELECT ============ -->
   <div id="title" class="screen">
     <div class="title-inner">
@@ -73,7 +105,8 @@
       <p class="tagline">Two dungeons sprawl beneath the world, and above them a base the dead overran.<br>
         You may carry <em>one</em> weapon down. What you choose is what you become.</p>
 
-      <!-- Update 5.0: Story (the three stages, saved to a slot) or Endless (waves in the arena). -->
+      <!-- Update 5.0: Story (the three stages, saved to a slot), Endless (waves in the arena)
+           or Sandbox (the empty arena and a panel that spawns anything). -->
       <div class="mode-row" role="group" aria-label="Game mode">
         <button class="mode-btn on" id="modeStory" type="button" aria-pressed="true">
           <b>Story</b><span>Three stages, saved to a slot</span>
@@ -81,8 +114,12 @@
         <button class="mode-btn" id="modeEndless" type="button" aria-pressed="false">
           <b>Endless</b><span>Waves in the arena · upgrades after each · buy companions</span>
         </button>
+        <button class="mode-btn" id="modeSandbox" type="button" aria-pressed="false">
+          <b>Sandbox</b><span>Spawn anything · place walls and hazards · any class</span>
+        </button>
       </div>
       <div class="slot-hint endless-hint hidden" id="endlessHint">Endless: pick a weapon to begin. No save — your best wave per class is kept.</div>
+      <div class="slot-hint endless-hint hidden" id="sandboxHint">Sandbox: pick a weapon to begin (you can switch any time). Nothing is saved. Press B in the arena for the panel.</div>
 
       <div id="slotBox" class="slots">
         <div class="slots-head">Save slots</div>
@@ -328,6 +365,7 @@
 <script src="js/dialogue.js"></script>
 <script src="js/cinematics.js"></script>
 <script src="js/endless.js"></script>
+<script src="js/sandbox.js"></script>
 <script src="js/platform.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/audio.js"></script>

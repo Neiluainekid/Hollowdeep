@@ -60,23 +60,26 @@
     hardBtn.innerHTML = `☠ Hard Mode: <b>${hard ? 'ON — welcome to hell' : 'Off'}</b>`;
   });
 
-  /* Update 5.0: Story or Endless. Endless keeps no save and ignores hard
-     mode, so the slots and the toggle step aside; each weapon card shows
-     its best wave instead. */
+  /* Update 5.0: Story, Endless or Sandbox. Endless keeps no save and
+     ignores hard mode, so the slots and the toggle step aside; each weapon
+     card shows its best wave instead. Sandbox keeps nothing at all. */
   let mode = GAME_MODE.STORY;
   const modeBtns = {
     [GAME_MODE.STORY]: document.getElementById('modeStory'),
     [GAME_MODE.ENDLESS]: document.getElementById('modeEndless'),
+    [GAME_MODE.SANDBOX]: document.getElementById('modeSandbox'),
   };
   function renderMode() {
     const endless = mode === GAME_MODE.ENDLESS;
+    const sandbox = mode === GAME_MODE.SANDBOX;
     for (const [m, btn] of Object.entries(modeBtns)) {
       btn.classList.toggle('on', m === mode);
       btn.setAttribute('aria-pressed', String(m === mode));
     }
-    document.getElementById('slotBox').classList.toggle('hidden', endless);
+    document.getElementById('slotBox').classList.toggle('hidden', endless || sandbox);
     document.getElementById('endlessHint').classList.toggle('hidden', !endless);
-    hardBtn.classList.toggle('hidden', endless);
+    document.getElementById('sandboxHint').classList.toggle('hidden', !sandbox);
+    hardBtn.classList.toggle('hidden', endless || sandbox);
     const meta = Save.readMeta();
     document.querySelectorAll('.card').forEach((card) => {
       let tag = card.querySelector('.card-best');
@@ -100,6 +103,11 @@
       if (mode === GAME_MODE.ENDLESS) {
         if (game.touch.active) Platform.enterFullscreen();
         game.startEndless(card.dataset.class, document.getElementById('seedInput').value);
+        return;
+      }
+      if (mode === GAME_MODE.SANDBOX) {
+        if (game.touch.active) Platform.enterFullscreen();
+        game.startSandbox(card.dataset.class);
         return;
       }
       // Starting fresh in an occupied slot discards whatever was suspended there.

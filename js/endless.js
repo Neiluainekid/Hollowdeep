@@ -22,7 +22,8 @@
    best is recorded) and the arena itself; Game (js/game.js) runs them. */
 'use strict';
 
-const GAME_MODE = { STORY: 'story', ENDLESS: 'endless' };
+// Update 5.0: Sandbox mode (js/sandbox.js) is the third.
+const GAME_MODE = { STORY: 'story', ENDLESS: 'endless', SANDBOX: 'sandbox' };
 
 const ENDLESS = {
   // The stage look rotates every STAGE_WAVES waves, in this order (map numbers).

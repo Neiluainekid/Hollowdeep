@@ -476,6 +476,52 @@ saved to a slot) or **Endless**. Pick Endless, then any of the six weapons.
   best wave for each class is kept and shown on the weapon cards when Endless
   is selected. Hard mode does not apply to Endless.
 
+### Sandbox mode
+
+The third mode on the title screen: **Sandbox**. Pick any of the six weapons
+(you can switch later) and you stand in the **empty 100×100-tile arena** — no
+waves, no shrines, no save. Press **`B`** (or the **SANDBOX** button: bottom left
+on a desktop, beside the icons at the top right by touch) for a side panel with
+six sections. Everything in it is read from the game's own tables, so new
+companions, enemies, bosses, accessories and boons appear there by themselves.
+
+- **Companions** — summon any of the eighteen beside you (Grumpy Joe and John
+  Space included, duplicates allowed); **heal all**, **revive all**, **knock one
+  down**, **level up all**, **dismiss all** (their gear goes back to your bag).
+- **Enemies & Spawners** — spawn any enemy **×1 / ×5 / ×10**, optionally
+  **elite** and/or **hard**, at a chosen strength (threat 0–6), in front of you
+  or — with **Place by clicking** — where you click. **Spawners**: pick what one
+  emits and how often (1–10 s), then click the floor; each has **Start / Stop**
+  and **Remove**, and keeps at most 8 of its own alive. **Freeze all** turns
+  every enemy's AI off (and on again); **Kill all** (with loot) or **Clear** (no
+  loot).
+- **Bosses & Minibosses** — summon any boss (one at a time: a new one replaces
+  the last) or any miniboss, with its opening or with **Skip the opening** on;
+  set the health of whatever big ones are here to **100 / 75 / 50 / 25 / 10 /
+  1%**, or **kill them**.
+- **Obstacles** — pick a tool, then click the floor (hold and drag to paint
+  tiles; right-click or `Esc` puts it down): **wall**, **pillar / crate**,
+  **water**, **rubble**, **brazier**, **burning floor**, **poison puddle**,
+  **fountain**, **chest**, and an **eraser**. Burning floor and poison hurt
+  **enemies** or **you** (your pick). **Clear everything placed** puts the arena
+  back as it was. By touch, a **Place here** button drops it where you aim.
+- **Environment & Misc** — the arena's look (**Tripolisis / Sarapolis /
+  Day-ZEE**; whatever you placed stays), **darkness** (stage default, daylight,
+  dusk, deep dark, pitch black), **music** (any track, or silence), **god
+  mode**, **endless stamina**, **endless mana**, **heal me**, **level up**,
+  **+1,000 / +10,000 coins**, **any class** on the spot (coins and gear carry
+  over; boons and levels do not) and **any weapon tier**, **time scale** (×0.25
+  to ×2), **any accessory** (give, or give and wear) and **any boon** your class
+  can take.
+- **Fun & Stuff** — **giant you**, **tiny you**, **big head**, **a rain of
+  Tridon's Curses**, **chaos** (every ordinary enemy dizzy, so they fight each
+  other), **knockback ×3**, **disco lights**, **confetti on kills** and **slow
+  motion**.
+- **Pause** in the panel holds the world while you keep spawning and placing.
+  The world otherwise keeps running with the panel open.
+- **Nothing is kept.** No run save, no runs, deaths or bosses counted, no
+  Endless best. Fall and you get straight back up where you fell.
+
 ## Update 4.1 — Mobile Improvements and More Adventures
 
 ### Mobile
@@ -712,8 +758,9 @@ python3 -m http.server 8123
 
 then visit `http://localhost:8123`.
 
-On the title screen choose **Story** (pick a save slot, then a weapon) or
-**Endless** (just a weapon — no save; see *Endless mode* above).
+On the title screen choose **Story** (pick a save slot, then a weapon),
+**Endless** (just a weapon — no save; see *Endless mode* above) or **Sandbox**
+(just a weapon — nothing saved; see *Sandbox mode* above).
 
 ## Controls
 
@@ -732,6 +779,7 @@ On the title screen choose **Story** (pick a save slot, then a weapon) or
 | `TAB` | World map |
 | `F` | Fullscreen on / off |
 | `ESC` | Pause |
+| `B` | Sandbox mode: open / close the sandbox panel. With a tool in hand, click to place, right-click or `Esc` to put it down |
 
 ### On a phone or tablet
 
@@ -750,7 +798,7 @@ can use either. On a desktop nothing changes.
 | **LOCK** | Switch the lock to the next enemy |
 | **Ability** (shows your loadout icon) | Tap to cycle, hold and drag to pick from the wheel |
 | **USE** | Interact — lights up when there is something to use. The prompt at the bottom of the screen is tappable too. Beside a downed companion it reads **REVIVE**: hold it (or PARRY) for 4 s |
-| Top right | Inventory · map · **⌖ lock-on crosshair on/off** · pause · fullscreen |
+| Top right | Inventory · map · **⌖ lock-on crosshair on/off** · pause · fullscreen. In Sandbox mode, **SANDBOX** beside them opens its panel |
 | Rhythm break | One big **PARRY** pad — tap it when the ring is in the gold |
 
 Tap anywhere to skip a boss intro. Starting a run goes fullscreen and locks
@@ -1210,6 +1258,7 @@ js/bosses4.js     five Day-ZEE minibosses: two from its shrines, three in yards 
 js/dialogue.js    companion lines (4.1)
 js/cinematics.js  boss and miniboss openings: the timeline player and its scripts (5.0)
 js/endless.js     Endless mode: wave rules, companion prices, best-wave record, the arena map (5.0)
+js/sandbox.js     Sandbox mode: the empty arena, its six-section panel and every tool in it (5.0)
 js/audio.js       synthesised sound effects and the music sequencer
 js/platform.js    fullscreen, the mobile zoom guard, service-worker registration
 js/touch.js       touch controls for phones and tablets

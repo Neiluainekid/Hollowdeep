@@ -75,6 +75,7 @@ class Game {
     // Update 5.0: Endless mode (js/endless.js). `endless` is its run state.
     this.mode = GAME_MODE.STORY;
     this.endless = null;
+    this.sandbox = null;          // Update 5.0: Sandbox mode's panel and tools (js/sandbox.js)
 
     this.bindEvents();
     this.resize();
@@ -155,6 +156,8 @@ class Game {
         return;
       }
       if (this.cineHeld.has(e.code)) { e.preventDefault(); return; }
+      // Sandbox: B opens its panel, and keys pressed inside the panel are its own.
+      if (this.isSandbox && this.sandbox.handleKey(e)) return;
       if (e.code === 'KeyI' && !e.repeat && this.state === 'playing') { this.openInventory(); e.preventDefault(); return; }
       // While the rhythm break is up, WASD is the minigame, not movement.
       if (this.rhythm && !this.rhythm.done && !e.repeat
@@ -263,6 +266,7 @@ class Game {
       } else if (this.activeMiniboss || (this.johnSpace && (this.johnSpace.trial || this.johnSpace.enraged))) {
         track = 'miniboss';
       }
+      if (this.isSandbox) track = this.sandbox.musicFor(track);
     }
     this.audio.music.play(track);
     this.audio.music.update();
@@ -330,6 +334,22 @@ class Game {
 
   get isEndless() { return this.mode === GAME_MODE.ENDLESS; }
 
+  /* Update 5.0: a Sandbox run (js/sandbox.js). No save, no counters, no
+     waves: the empty arena and a panel that puts anything into it. */
+  startSandbox(classId) {
+    this.audio.resume();
+    this.mode = GAME_MODE.SANDBOX;
+    this.endless = null;
+    this.hard = false;
+    this.seedRun('', classId);
+    if (!this.sandbox) this.sandbox = new Sandbox(this);
+    this.loadMap(SANDBOX.FIRST_STAGE, { fresh: true, sandbox: true, silent: true });
+    this.sandbox.begin();
+    this.toast(`SANDBOX — ${this.player.weaponName}, ${this.player.cls.className}. Press B (or SANDBOX) for the panel.`, 5);
+  }
+
+  get isSandbox() { return this.mode === GAME_MODE.SANDBOX; }
+
   loadMap(number, opts = {}) {
     this.mapNumber = Seq.clampTo(MAPS, number);
     const def = Maps.byNumber(this.mapNumber);
@@ -363,7 +383,7 @@ class Game {
     this.speech = null;
     this.fx.clear();
     // A save from before Update 5.0 is rebuilt with every cage it had.
-    this.dungeon = opts.endless
+    this.dungeon = opts.sandbox ? new SandboxArena(def) : opts.endless
       ? new EndlessArena((this.baseSeed ^ ENDLESS.SEED_SALT) >>> 0, def)
       : new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def,
         { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn, minibossPool: opts.minibossPool });
@@ -480,7 +500,7 @@ class Game {
 
   saveNow() {
     // Endless keeps no mid-run save (only its best wave, in the meta record).
-    if (this.isEndless || this.state === 'end' || !this.player || this.player.dead) return;
+    if (this.isEndless || this.isSandbox || this.state === 'end' || !this.player || this.player.dead) return;
     Save.writeRun(this.saveSlot, this.captureSave());
   }
 
@@ -859,13 +879,17 @@ class Game {
     const def = Maps.byNumber(this.mapNumber);
     const fallen = this.boss;
     if (fallen) this.bossSay(fallen, 'death');
-    Save.updateMeta(m => {
-      const type = fallen ? fallen.type : def.bossType;
-      if (!m.bossesFelled.includes(type)) m.bossesFelled.push(type);
-    });
+    // A sandbox kill is not a record.
+    if (!this.isSandbox) {
+      Save.updateMeta(m => {
+        const type = fallen ? fallen.type : def.bossType;
+        if (!m.bossesFelled.includes(type)) m.bossesFelled.push(type);
+      });
+    }
 
     // Endless: a boss is just the wave's big one. No gate, no descent.
-    if (this.isEndless) {
+    // Sandbox: the same — it was summoned, not reached.
+    if (this.isEndless || this.isSandbox) {
       this.boss = null;
       this.bossActive = false;
       this.companionSay('victory');
@@ -915,6 +939,7 @@ class Game {
 
   endRun(won) {
     if (this.isEndless) { this.endEndless(); return; }
+    if (this.isSandbox) { this.sandbox.respawn(); return; }   // no end, no death counted
     this.state = 'end';
     const p = this.player;
     const mins = Math.floor(this.time / 60), secs = Math.floor(this.time % 60);
@@ -956,7 +981,8 @@ class Game {
       const p = this.player;
       document.getElementById('pauseStats').innerHTML = [
         ['Class', `${p.cls.className} — ${p.weaponName}`],
-        ...(this.isEndless ? [['Mode', `Endless — wave ${this.endless.wave}`]] : [['Difficulty', this.hard ? 'HARD' : 'Normal']]),
+        ...(this.isEndless ? [['Mode', `Endless — wave ${this.endless.wave}`]]
+          : this.isSandbox ? [['Mode', 'Sandbox']] : [['Difficulty', this.hard ? 'HARD' : 'Normal']]),
         ['Level', `${p.level}`],
         ['Health', `${Math.ceil(p.hp)} / ${p.maxHp}`],
         ['Damage', `${Math.round(p.power * 100)}%`],
@@ -965,7 +991,7 @@ class Game {
         ['Gold', `${p.gold}`],
         ['Boons', p.perksTaken.length ? p.perksTaken.map(id => PERKS.find(x => x.id === id).name).join(', ') : '—'],
         ['Seed', this.seedText],
-      ].filter(([k]) => !(this.isEndless && k === 'Seed'))
+      ].filter(([k]) => !((this.isEndless || this.isSandbox) && k === 'Seed'))
         .map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('');
       document.getElementById('musicBtn').textContent = `Music: ${this.audio.music.on ? 'On' : 'Off'}`;
       document.getElementById('pause').classList.remove('hidden');
@@ -2100,7 +2126,7 @@ class Game {
     this.fx.addShake(18);
     this.fx.addFlash('#c8452f', 0.5);
     const name = c.name;
-    this.toast(c.boss.def.boss && !this.isEndless ? `The gate seals. ${name} wakes.` : `${name} — fight!`, 3.5);
+    this.toast(c.boss.def.boss && !this.isEndless && !this.isSandbox ? `The gate seals. ${name} wakes.` : `${name} — fight!`, 3.5);
     this.companionSay('boss');
   }
 
@@ -2244,10 +2270,12 @@ class Game {
     this.fx.addFlash('#ffffff', 0.4);
     this.fx.text(e.x, e.y - e.radius - 40, `${name.toUpperCase()} DESTROYED`, '#ffd479', 20);
     this.bossSay(e, 'death');
-    Save.updateMeta(m => {
-      m.minibossesFelled = m.minibossesFelled || [];
-      if (!m.minibossesFelled.includes(e.type)) m.minibossesFelled.push(e.type);
-    });
+    if (!this.isSandbox) {
+      Save.updateMeta(m => {
+        m.minibossesFelled = m.minibossesFelled || [];
+        if (!m.minibossesFelled.includes(e.type)) m.minibossesFelled.push(e.type);
+      });
+    }
     if (e.def.drops) this.grantUnique(e.def.drops);
   }
 
@@ -2485,6 +2513,11 @@ class Game {
   update(dt) {
     this.updateMusic();
     if (this.state !== 'playing') { this.fx.update(dt); return; }
+    // Sandbox: its Pause holds the world (the panel still works), and its time scale.
+    if (this.isSandbox) {
+      if (this.sandbox.paused) { this.updateHud(); return; }
+      dt *= this.sandbox.timeScale;
+    }
     this.updateRoulette(dt);
     this.updateTempest(dt);
     // A boss intro holds the world while the camera does its work.
@@ -2575,6 +2608,7 @@ class Game {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dead) { this.enemies.splice(i, 1); continue; }
+      if (this.isSandbox && this.sandbox.frozen) continue;   // the panel froze them
       // Far-away enemies idle to keep the frame budget for what's on screen.
       // Bosses never do: the arena is big enough to lose one otherwise.
       if (!e.def.boss && !e.linkTo && U.dist2(e.x, e.y, this.player.x, this.player.y) > 1500 * 1500) continue;
@@ -2739,6 +2773,7 @@ class Game {
     this.cam.y = U.clamp(this.cam.y, 0, Math.max(0, worldH - this.vh));
 
     if (this.isEndless) this.updateEndless(dt);
+    if (this.isSandbox) this.sandbox.update(dt);
 
     if (this.pendingLevelUps > 0 && this.state === 'playing') {
       this.pendingLevelUps--;
@@ -2788,8 +2823,16 @@ class Game {
     text('xpText', `LV ${p.level} · ${p.weaponName.toUpperCase()} ${U.roman(p.weaponLevel)}`);
     text('goldText', String(p.gold));
     text('killText', String(p.kills));
-    text('mapText', Maps.byNumber(this.mapNumber).name + (this.isEndless ? ' · ENDLESS' : this.hard ? ' · HARD' : ''));
-    if (this.isEndless) {
+    text('mapText', Maps.byNumber(this.mapNumber).name
+      + (this.isEndless ? ' · ENDLESS' : this.isSandbox ? ' · SANDBOX' : this.hard ? ' · HARD' : ''));
+    if (this.isSandbox) {
+      // Update 5.0: the chips count what is in the sandbox.
+      text('shrineLabel', 'Enemies:');
+      text('shrineText', String(this.sandbox.hostiles().length));
+      text('regionLabel', 'Spawners:');
+      text('regionText', String(this.sandbox.spawners.length));
+      flag('shrineChip', 'done', false);
+    } else if (this.isEndless) {
       // Update 5.0: the chips read the wave, not the shrines and regions.
       const run = this.endless;
       text('shrineLabel', 'Wave');
@@ -2999,6 +3042,7 @@ class Game {
     if (Art.floorlay) Art.floorlay(ctx, this);
     for (const z of this.zones) z.draw(ctx, this.time);   // under everything
     this.drawProps(ctx);
+    if (this.isSandbox) this.sandbox.drawWorld(ctx);
     for (const pk of this.pickups) pk.draw(ctx);
     this.drawImpactMarkers(ctx);
     for (const b of this.beams) b.draw(ctx);
@@ -3020,6 +3064,7 @@ class Game {
     ctx.restore();
 
     this.drawLighting();
+    if (this.isSandbox) this.sandbox.drawScreen(ctx);
     this.drawOverlays(ctx);
     this.drawMinimap();
   }
@@ -4063,6 +4108,9 @@ class Game {
     const c = p.cls.color;
 
     ctx.save();
+    // Sandbox: giant or tiny you (drawn bigger or smaller about your feet).
+    const sc = this.isSandbox ? this.sandbox.playerScale : 1;
+    if (sc !== 1) { ctx.translate(p.x, p.y); ctx.scale(sc, sc); ctx.translate(-p.x, -p.y); }
     ctx.fillStyle = 'rgba(0,0,0,.38)';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + 11, 11, 4.5, 0, 0, Math.PI * 2);
@@ -4201,6 +4249,7 @@ class Game {
     // Day-ZEE is under the sky: a grey dusk instead of the dark of the deep.
     const outdoor = !!this.dungeon.map.outdoor;
     l.fillStyle = outdoor ? 'rgba(12,14,20,0.52)' : 'rgba(4,4,8,0.90)';
+    if (this.isSandbox) this.sandbox.shadeLight(l, outdoor);
     l.clearRect(0, 0, W, H);
     l.fillRect(0, 0, W, H);
 
