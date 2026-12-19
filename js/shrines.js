@@ -117,9 +117,16 @@ const CURSES = [
    The dungeons get stone, spider and knight; Day-ZEE gets its own horror. */
 const MINIBOSSES = ['colossus', 'broodmother', 'hexknight'];
 const MINIBOSSES_DAYZEE = ['abomination', 'abomination', 'colossus', 'hexknight'];
+/* Update 5.0: five more answer the corrupted shrines of the two deep stages
+   (js/bosses3.js). Purple shrines keep the original three. */
+const MINIBOSSES_DEEP = MINIBOSSES.concat(['glassmatriarch', 'leviathan', 'forgemaster', 'sporequeen', 'headsman']);
+// The save field that marks a run built with the deeper pool; a save without
+// it rolls its corrupted shrines from the old one, so nothing it rolled changes.
+const MINIBOSS_POOL = 2;
 
 const Shrines = {
   CLASS_COUNT: CLASS_SHRINES.length,
+  MINIBOSS_POOL,
 
   byNumber(n) { return Seq.get(CLASS_SHRINES, Seq.clampTo(CLASS_SHRINES, n)); },
   byId(id) { return CLASS_SHRINES.find(s => s.id === id) || null; },
@@ -143,6 +150,13 @@ const Shrines = {
   rollMiniboss(rng, mapNumber = 1) {
     const list = mapNumber >= 3 ? MINIBOSSES_DAYZEE : MINIBOSSES;
     return list[Math.floor((rng ? rng() : Math.random()) * list.length)];
+  },
+
+  // Corrupted shrines: the same single draw, from the deeper pool in the two
+  // deep stages unless the run was saved before it existed (`legacy`).
+  rollCorruptMiniboss(rng, mapNumber = 1, legacy = false) {
+    if (mapNumber >= 3 || legacy) return Shrines.rollMiniboss(rng, mapNumber);
+    return MINIBOSSES_DEEP[Math.floor((rng ? rng() : Math.random()) * MINIBOSSES_DEEP.length)];
   },
 
   // Icon + colour for a prop type, shared by the world, HUD and both maps so

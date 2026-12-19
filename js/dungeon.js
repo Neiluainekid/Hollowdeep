@@ -42,12 +42,15 @@ class Room {
 class Dungeon {
   /* `opts.legacyCages`: rebuild a save made before Update 5.0 exactly as it
      was made, every cage it had still standing (see placeStageCages).
-     `opts.legacyJohn`: a save made before Grumpy Joe keeps its John Space. */
+     `opts.legacyJohn`: a save made before Grumpy Joe keeps its John Space.
+     `opts.legacyMinibosses`: a save made before the deeper corrupted-shrine
+     pool rolls its corrupted shrines from the old one. */
   constructor(seed, map = MAPS[0], opts = {}) {
     this.seed = seed;
     this.map = map;
     this.legacyCages = !!opts.legacyCages;
     this.legacyJohn = !!opts.legacyJohn;
+    this.legacyMinibosses = !!opts.legacyMinibosses;
     this.regions = map.regions;
     this.rng = U.rng(seed);
     this.w = map.w;
@@ -735,7 +738,7 @@ class Dungeon {
       this.props.push({
         type: 'corruptshrine', ...this.spotIn(room, 1),
         room, used: false, active: false, guard: null,
-        minibossType: Shrines.rollMiniboss(r, this.map.number),
+        minibossType: Shrines.rollCorruptMiniboss(r, this.map.number, this.legacyMinibosses),
       });
     }
   }

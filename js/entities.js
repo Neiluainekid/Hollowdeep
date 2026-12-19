@@ -2099,6 +2099,7 @@ class Enemy {
   onParried(game) {
     if (this.trial) { this.chainParried(game); return; }
     if (this.isHeavyweight) { this.combo = null; this.state = 'idle'; this.stateT = 0; }
+    if (this.def.onParried) this.def.onParried(this, game);
     this.stagger = PARRY.stagger;
     this.stun = Math.max(this.stun, PARRY.stagger);
     this.atk = null;
@@ -2161,6 +2162,8 @@ class Enemy {
     if ((this.neutral || this.trial) && !this.enraged) this.enrage(game);
     if (!this.awake) this.wake(game);
     if (this.stagger > 0) n *= PARRY.vuln;
+    // Update 5.0: a miniboss's ward or link soaks most of a blow (js/bosses3.js).
+    if (this.def.damageTaken) n *= this.def.damageTaken(this, game);
 
     /* Ironclads eat frontal damage until you open them. Parrying strips the
        shield (they stagger), and so does getting behind them — which is what
@@ -2472,6 +2475,8 @@ class Enemy {
     if (this.burrowed && !(this.atk && this.atk.def.burrow)) this.burrowed = false;
     if (this.airborne && !(this.atk && this.atk.def.shape === 'leap')) this.airborne = false;
     if (this.reelT > 0) this.updateReel(dt, game);
+    // Update 5.0: a miniboss's signature mechanic runs every frame (js/bosses3.js).
+    if (this.def.tick) { this.def.tick(this, dt, game); if (this.dead) return; }
 
     const seeP = U.dist(this.x, this.y, p.x, p.y);
     // The dead of Day-ZEE are not quiet about it.
@@ -3134,9 +3139,13 @@ class Enemy {
       game.fx.addShake(12);
       game.fx.text(this.x, this.y - this.radius - 34, ph === 3 ? 'ENRAGED' : 'ESCALATING', '#ff6b52', 18);
       game.audio.roar();
+      // Update 5.0: the ones with lines speak on it, and some change.
+      game.bossSay(this, ph === 2 ? 'phase2' : 'phase3');
+      if (this.def.onPhase) this.def.onPhase(this, ph, game);
     }
     if (this.def.vehicle && Math.random() < dt * 0.6) game.audio.engine();
-    return this.kitUpdate(dt, game, ang, d, this.def);
+    // Update 5.0: a miniboss that has shifted fights from its second kit.
+    return this.kitUpdate(dt, game, ang, d, this.shifted && this.def.shift ? this.def.shift.kit : this.def);
   }
 
   /* Walk into range, string a combo together one telegraphed attack at a
@@ -3144,7 +3153,7 @@ class Enemy {
      `atk`, so it reads, poses and parries like everything else. */
   kitUpdate(dt, game, ang, d, kit) {
     let ax = 0, ay = 0;
-    const style = this.def.moveStyle || 'chase';
+    const style = kit.moveStyle || this.def.moveStyle || 'chase';
     if (kit.tempo && !this._kitTempo) { this._kitTempo = true; this.tempo *= kit.tempo; }
 
     if (this.state === 'combo') {
@@ -3158,9 +3167,11 @@ class Enemy {
           this.combo.shift();
           this.comboWait = 0;
           if (inRange) {
+            // Update 5.0: some moves begin with a step through the dark to your side.
+            if (def.blink && this.blinkTo(game, game.player, def.blink)) ang = U.angle(this.x, this.y, game.player.x, game.player.y);
             this.atk = { def, t: 0, phase: 'wind', angle: ang, fired: false, hit: false, target: game.player };
             game.audio.telegraph(def.kind);
-            if (def.kind === 'heavy' && this.def.boss && U.chance(0.35)) game.bossSay(this, 'heavy');
+            if (def.kind === 'heavy' && (this.def.boss || this.def.miniboss) && U.chance(0.35)) game.bossSay(this, 'heavy');
           }
         } else if (style !== 'anchored') {
           ax = Math.cos(ang) * this.speed * 1.5;
@@ -3214,6 +3225,23 @@ class Enemy {
       this.state = 'combo';
     }
     return { ax, ay };
+  }
+
+  /* Update 5.0: step out of the dark `dist` from the target, behind it if the
+     floor allows, else to either side. False if nowhere fits. */
+  blinkTo(game, p, dist) {
+    const back = U.angle(p.x, p.y, this.x, this.y) + Math.PI;
+    for (const off of [0, 0.9, -0.9, 1.8, -1.8]) {
+      const tx = p.x + Math.cos(back + off) * dist, ty = p.y + Math.sin(back + off) * dist;
+      if (!bodyFits(game.dungeon, tx, ty, this.radius) || !game.dungeon.lineOfSight(p.x, p.y, tx, ty)) continue;
+      game.fx.spark(this.x, this.y, { count: 22, color: [this.def.color, '#ffffff'], speedMax: 200, lifeMax: 0.45 });
+      this.x = tx; this.y = ty; this.vx = this.vy = 0;
+      this.face = U.angle(tx, ty, p.x, p.y);
+      game.fx.ring(tx, ty, this.radius * 1.2, this.def.color, 22);
+      game.audio.blip(1100, 0.1, 0.07, 'sine');
+      return true;
+    }
+    return false;
   }
 
   doSpecial(id, game) {

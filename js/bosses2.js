@@ -270,7 +270,7 @@ const ENEMY_SHAPES = {
       area, pools, safeR: f.safeR, wind: f.wind, active: f.active, color: f.color,
       damage: def.damage * this.dmgScale, source: this,
     }));
-    game.fx.text(this.x, this.y - this.radius - 40, 'RADIANCE', '#fff6d8', 22);
+    game.fx.text(this.x, this.y - this.radius - 40, f.label || 'RADIANCE', f.labelColor || '#fff6d8', 22);
     game.audio.laserCharge();
   },
 };
@@ -324,7 +324,7 @@ class Flood {
     this.t += dt;
     if (this.t >= this.wind + this.active) { this.dead = true; return; }
     if (this.t < this.wind || this.hit) return;
-    if (!this.fired) { this.fired = true; game.fx.addFlash('#fff6d8', 0.45); game.fx.addShake(14); game.audio.beam(); }
+    if (!this.fired) { this.fired = true; game.fx.addFlash(this.color, 0.45); game.fx.addShake(14); game.audio.beam(); }
     const p = game.player;
     if (p.dead) return;
     const a = this.area;

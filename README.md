@@ -216,6 +216,40 @@ parry, red is still dodge.
   props and its rooms are unchanged; only which enemies wake in a room you
   have not cleared yet can differ.
 
+### New minibosses
+
+Five more answer the **corrupted shrines** of Tripolisis and Sarapolis, so a
+corrupted shrine there now wakes one of eight instead of three (Day-ZEE's and
+the purple shrines' pools are unchanged). Each follows the miniboss rules —
+50,000 HP, too heavy to knock back, root, fling, freeze or execute, only the
+gold HEAVY parries, into the rhythm break — strings light moves into a
+telegraphed HEAVY, and has one thing of its own:
+
+- **Glass Matriarch** — *Queen of the Glass Waste*. **Prism Ward:** at each
+  new phase a ward of glass panes turns about her for 8 s; it lets through
+  only 15% of each blow and throws a ring of shards every couple of seconds.
+  **Parrying her HEAVY shatters it.**
+- **Cistern Leviathan** — *What the Cisterns Weep For*. **Submerge:** it dives
+  under the floor (nothing reaches it there, only ripples and a fin show) and
+  **breaches beneath you as a HEAVY** — parry it as it comes up.
+- **Forgemaster** — *Keeper of the Last Anvil*. **The forge overflows:**
+  molten eruptions are marked around you every few seconds — more of them,
+  more often, each phase — and leave the floor burning.
+- **Mycelid Queen** — *Mother of the Rot*. **Mycelial link:** while any Spore
+  Puffer she raised is alive she takes only 40% damage; a tether runs to
+  each one. Kill the brood first. She also floods the room with a **Spore
+  Tide** that only a few clear pools escape.
+- **Ashen Headsman** — *The Sentence Never Served*. **At half health the
+  hood burns away:** a second kit, faster, and his **Execution** steps out
+  of the ash at your side before the axe comes down.
+- Each has an intro line when the shrine wakes it, a line on each new
+  phase, now and then before a HEAVY, and one as it falls. They pay out like
+  the other corrupted-shrine minibosses, take modifiers' effects, scale with
+  Hard Mode, and their marked ground attacks catch companions as well as you.
+- **Saves.** A run saved before this keeps rolling its corrupted shrines from
+  the old three, so nothing it rolled changes; the dungeon, its props and
+  their indices are untouched either way.
+
 ### Tanker
 
 - **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
@@ -652,6 +686,11 @@ rhythm break.
 | **The Brood Mother** | corrupted shrines | bite · venom · calls her brood · **pounce** |
 | **Hex Knight** | corrupted shrines | blinks · slash · hex orbs · hex beams · **cleave** |
 | **The Abomination** | Day-ZEE's corrupted shrines | swipe · bile · gas · **slam** |
+| **Glass Matriarch** | Tripolisis and Sarapolis corrupted shrines | shard fans · refracted beams · prism X · glass rain · **shatter**. **Prism Ward** on each new phase (15% damage gets through, shard rings); parrying her HEAVY breaks it |
+| **Cistern Leviathan** | Tripolisis and Sarapolis corrupted shrines | bite · spit · tidal rings · geysers around you · **tail slam** · **breach** — submerges (untouchable) and surfaces under you |
+| **Forgemaster** | Tripolisis and Sarapolis corrupted shrines | hammer · embers · anvil shockwaves · slag rain · **forge slam** · **quench charge**. The forge overflows: marked molten eruptions around you, faster each phase |
+| **Mycelid Queen** | Tripolisis and Sarapolis corrupted shrines | lash · spore volley · spore burst · Spore Tide (find a clear pool) · raises Spore Puffers · **crush**. Takes 40% damage while a puffer she raised lives |
+| **Ashen Headsman** | Tripolisis and Sarapolis corrupted shrines | chop · axe throw · guillotine line · **sentence** · **march**. At half health: ash bolts · sweeping beam · marked ring of fire · **execution** (blinks to your side first) · **ash march** |
 
 ## Bosses
 
@@ -967,6 +1006,7 @@ js/weapons.js     the classes and the perk pools — the core design file
 js/entities.js    player, enemies, projectiles, pickups
 js/bosses.js      Day-ZEE bestiary, minibosses, boss kits, beams (Update 4.0)
 js/bosses2.js     purple-shrine bosses, shockwaves and the Radiance flood (4.1)
+js/bosses3.js     five more corrupted-shrine minibosses for the deep stages (5.0)
 js/dialogue.js    companion lines (4.1)
 js/audio.js       synthesised sound effects and the music sequencer
 js/platform.js    fullscreen, the mobile zoom guard, service-worker registration

@@ -314,7 +314,7 @@ class Game {
     this.fx.clear();
     // A save from before Update 5.0 is rebuilt with every cage it had.
     this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def,
-      { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn });
+      { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn, legacyMinibosses: !!opts.legacyMinibosses });
     this.exploreCanvas = null;    // rebuilt lazily at the new map's size
 
     if (opts.fresh) {
@@ -415,6 +415,9 @@ class Game {
         // Update 5.0: Grumpy Joe. A save without this is older and keeps
         // its John Space (Dungeon opts.legacyJohn).
         ...(d.legacyJohn ? {} : { joe: this.saveGrumpyJoe() }),
+        // Update 5.0: the deeper corrupted-shrine pool. A save without this
+        // rolls its corrupted shrines from the old pool (Dungeon opts.legacyMinibosses).
+        ...(d.legacyMinibosses ? {} : { minibossPool: Shrines.MINIBOSS_POOL }),
       },
       companions: this.companions.filter(c => !c.dead).map(c => c.serialize()),
     };
@@ -438,7 +441,8 @@ class Game {
     const player = Player.restore(data.player);
     const legacyCages = !(data.world && data.world.cageLimit);
     const legacyJohn = !(data.world && data.world.joe);
-    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages, legacyJohn });
+    const legacyMinibosses = !(data.world && data.world.minibossPool);
+    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages, legacyJohn, legacyMinibosses });
 
     // Re-apply the deltas on top of the regenerated world.
     const w = data.world || {};
@@ -1475,6 +1479,8 @@ class Game {
     this.fx.addFlash('#b05cff', 0.4);
     this.toast('The corruption answers. Something wakes.', 4);
     this.audio.blip(80, 0.7, 0.2, 'sawtooth');
+    // Update 5.0: the ones with something to say announce themselves.
+    this.bossSay(boss, 'intro');
   }
 
   updateCorruptShrines() {
@@ -1850,6 +1856,7 @@ class Game {
     this.toast(`${name} is down.`, 4);
     this.fx.addFlash('#ffffff', 0.4);
     this.fx.text(e.x, e.y - e.radius - 40, `${name.toUpperCase()} DESTROYED`, '#ffd479', 20);
+    this.bossSay(e, 'death');
     Save.updateMeta(m => {
       m.minibossesFelled = m.minibossesFelled || [];
       if (!m.minibossesFelled.includes(e.type)) m.minibossesFelled.push(e.type);
