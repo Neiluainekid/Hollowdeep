@@ -2287,7 +2287,7 @@ class Game {
         if (m.leaves) {
           this.zones.push(new Zone('goo', m.x, m.y, {
             radius: m.radius * 0.8, life: 5, tickEvery: 0.7, damage: 5 * (m.source ? m.source.dmgScale : 1),
-            power: 1, hostile: true, tint: 'spore',
+            power: 1, hostile: true, tint: m.leaves === 'fire' ? 'fire' : 'spore',
           }));
         }
         continue;
@@ -3340,6 +3340,37 @@ class Game {
         ctx.fillStyle = tint;
         ctx.beginPath(); ctx.arc(x, y, e.radius * 1.15, 0, Math.PI * 2); ctx.fill();
         ctx.globalAlpha = 1;
+      }
+      // Update 5.0 bestiary reads: a Screamer's frenzy glows red, a Grave
+      // Chanter's chant is a green tether to what it mends, a hooked player
+      // hangs on a Chain Ghoul's chain.
+      if (e.frenzyT > 0) {
+        ctx.globalAlpha = 0.22 + Math.sin(this.time * 14) * 0.08;
+        ctx.fillStyle = '#ff3b1f';
+        ctx.beginPath(); ctx.arc(x, y, e.radius * 1.3, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      if (e.mend) {
+        const t = e.mend.target, k = U.clamp(e.mend.t / e.def.mend.channel, 0, 1);
+        ctx.globalAlpha = 0.35 + k * 0.5;
+        ctx.strokeStyle = '#a8f08a';
+        ctx.lineWidth = 1.5 + k * 2.5;
+        ctx.shadowBlur = 10; ctx.shadowColor = '#a8f08a';
+        ctx.setLineDash([6, 6]);
+        ctx.lineDashOffset = -this.time * 40;
+        ctx.beginPath(); ctx.moveTo(x, y - e.radius * 0.6); ctx.lineTo(t.x, t.y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(t.x, t.y, t.radius * (1.2 + 0.4 * (1 - k)), 0, Math.PI * 2 * k); ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+      }
+      if (e.reelT > 0) {
+        const p = this.player;
+        ctx.strokeStyle = '#8a8478';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(p.x, p.y); ctx.stroke();
+        ctx.setLineDash([]);
       }
       if (e.hexT > 0) {
         ctx.globalAlpha = 0.55;

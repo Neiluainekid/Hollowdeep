@@ -6,7 +6,7 @@
    loaded plays as normal. Saves live in localStorage and are untouched. */
 'use strict';
 
-const CACHE = 'hollowdeep-v11';
+const CACHE = 'hollowdeep-v12';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/util.js', './js/spatial.js', './js/save.js', './js/maps.js', './js/items.js',

@@ -92,6 +92,7 @@ const Art = {
   SOFT: {
     slime: 1, spitter: 1, tridon: 1, shroom: 1, mimic: 0.8, sunminion: 0.8,
     bat: 0.6, wraith: 0.6, mortar: 0.7, broodmother: 0.4, cop: 0.25, tank: 0.2,
+    delveworm: 0.9, ooze: 1, seer: 0.6, landmine: 0.15,
   },
 
   /* ---------------- dispatcher ---------------- */
@@ -682,6 +683,215 @@ const Art = {
       ctx.globalAlpha = 1;
     },
 
+    /* ---------------- Update 5.0: the new bestiary ---------------- */
+
+    // Segments wriggling behind a ringed maw; under the floor it is only a
+    // travelling mound with stones jumping off it.
+    delveworm(ctx, e, s) {
+      const r = s.r, t = s.time, a = e.atk;
+      if (e.burrowed) {
+        const k = s.pose.tell;
+        Art.blob(ctx, 0, r * 0.55, r * 1.05, r * 0.42, s.dark);
+        Art.blob(ctx, -r * 0.1, r * 0.42, r * 0.78, r * 0.28, '#6a4a36');
+        ctx.fillStyle = '#3a2a1e';
+        for (let i = 0; i < 5; i++) {
+          const px = Math.sin(t * 9 + i * 1.7) * r * 0.75;
+          const py = r * 0.3 - Math.abs(Math.sin(t * 11 + i * 2.3)) * r * (0.25 + k * 0.5);
+          ctx.fillRect(px - 1.3, py - 1.3, 2.6, 2.6);
+        }
+        ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.5, r * 0.4); ctx.lineTo(-r * 0.2, r * 0.55); ctx.lineTo(r * 0.05, r * 0.4);
+        ctx.moveTo(r * 0.2, r * 0.5); ctx.lineTo(r * 0.5, r * 0.38);
+        ctx.stroke();
+        return;
+      }
+      // Just surfaced: the head rears up out of the floor and sinks back.
+      let up = 0;
+      if (a && a.def.burrow && a.t >= a.def.wind) {
+        up = 1 - U.clamp((a.t - a.def.wind - a.def.active) / a.def.recover, 0, 1);
+      }
+      for (let i = 3; i >= 1; i--) {
+        const sx = -i * r * 0.55;
+        const sy = Math.sin(t * 6 - i * 0.9 + (e.bob || 0)) * r * 0.16 + r * 0.2;
+        Art.blob(ctx, sx, sy, r * (0.62 - i * 0.07), r * (0.55 - i * 0.06), s.body);
+        ctx.fillStyle = s.dark;
+        ctx.fillRect(sx - r * 0.06, sy - r * (0.5 - i * 0.06), r * 0.12, r * (1 - i * 0.12));
+      }
+      const hy = -up * r * 0.6;
+      Art.blob(ctx, r * 0.2, hy, r * 0.72, r * 0.66, s.body);
+      const open = 0.25 + s.pose.tell * 0.6 + up * 0.4;
+      Art.blob(ctx, r * 0.72, hy, r * (0.16 + open * 0.2), r * (0.2 + open * 0.3), '#3a1410');
+      ctx.fillStyle = '#f0e6d2';
+      for (let i = 0; i < 4; i++) {
+        const ty = hy + (i - 1.5) * r * (0.12 + open * 0.12);
+        ctx.beginPath(); ctx.moveTo(r * 0.62, ty - 2); ctx.lineTo(r * 0.8, ty); ctx.lineTo(r * 0.62, ty + 2); ctx.fill();
+      }
+      Art.eyes(ctx, r * 0.25, hy - r * 0.35, 3.2, 2.6, e.aggro ? '#ffcf6a' : '#3a2418');
+    },
+
+    // A translucent dome with two cores showing — it is going to split in
+    // two — and only one in each half. It rears up to engulf.
+    ooze(ctx, e, s) {
+      const r = s.r, k = s.pose.tell;
+      const wob = Math.sin(s.time * 2.4 + (e.bob || 0)) * 0.08;
+      const rear = k * (e.atk && e.atk.def.id === 'engulf' ? 1 : 0.35);
+      ctx.globalAlpha = 0.85;
+      Art.blob(ctx, 0, r * 0.15 - rear * r * 0.3, r * (1.05 + wob - rear * 0.15), r * (0.85 - wob + rear * 0.35), s.body);
+      ctx.globalAlpha = 1;
+      Art.blob(ctx, -r * 0.55, r * 0.8, r * 0.14, r * 0.18, s.body);
+      Art.blob(ctx, r * 0.35, r * 0.85, r * 0.12, r * 0.16, s.body);
+      const n = e.gen ? 1 : 2;
+      for (let i = 0; i < n; i++) {
+        const cx = (n === 1 ? 0 : (i ? r * 0.32 : -r * 0.32)) + Math.sin(s.time * 1.7 + i * 2) * r * 0.08;
+        Art.blob(ctx, cx, r * 0.15 - rear * r * 0.3, r * 0.24, r * 0.22, s.dark);
+      }
+      ctx.globalAlpha = 0.3;
+      Art.blob(ctx, -r * 0.35, -r * 0.35 - rear * r * 0.4, r * 0.3, r * 0.18, '#ffffff');
+      ctx.globalAlpha = 1;
+      if (rear > 0.3) Art.blob(ctx, r * 0.6, -rear * r * 0.2, r * 0.18, r * 0.12 + rear * r * 0.3, '#10142a');
+      Art.eyes(ctx, r * 0.35, -r * 0.4 - rear * r * 0.45, 4, 3.4, e.aggro ? '#e8ecff' : '#9aa4d8');
+    },
+
+    // Hooded and antlered, a lantern on its staff. It lifts the lantern
+    // and the other hand to chant; the staff points on a bolt.
+    chanter(ctx, e, s) {
+      const r = s.r, F = Art.fig, tell = s.pose.tell;
+      const chant = e.mend ? 1 : 0;
+      F.begin(ctx, e, s, Art.figs.robed, s.dark, '#d8d2c4', s.dark);
+      if (chant) { F.st.lean -= 0.14; F.st.breath += r * 0.05 * (1 + Math.sin(s.time * 8)); }
+      F.body();
+      F.hold(1, r * (0.55 + tell * 0.35), -r * (0.05 + chant * 0.6 + tell * 0.2));
+      if (chant) F.hold(0, r * 0.15, -r * 1.0);
+      F.draw(ctx, e, s, Art.torso.chanter);
+      const h = F.R.arm[1];
+      Art.limb(ctx, h.ex, h.ey + r * 0.9, h.ex, h.ey - r * 0.95, 2.6, '#6b5334');
+      ctx.shadowBlur = 8 + chant * 12 + tell * 6; ctx.shadowColor = '#a8f08a';
+      Art.blob(ctx, h.ex, h.ey - r * 1.05, r * 0.17, r * 0.2, chant || tell > 0 ? '#c8ffb0' : '#8fd47a');
+      ctx.shadowBlur = 0;
+      F.fist(ctx, 1, '#d8d2c4');
+    },
+
+    // Hunched and grey, chain wound round it. The hook whirls overhead on
+    // the wind-up (that is the tell) and the arm throws it; it hauls on the
+    // chain while you are reeled in. The free claw does the rest.
+    ghoul(ctx, e, s) {
+      const r = s.r, F = Art.fig, a = e.atk;
+      const hookAtk = a && a.def.id === 'hook';
+      F.begin(ctx, e, s, Art.figs.gaunt, s.dark, s.body, s.dark);
+      F.st.lean += 0.15;
+      F.body();
+      const R = F.R;
+      let thrown = false;
+      if (e.reelT > 0) {
+        thrown = true;
+        F.hold(1, R.sx[1] - r * 0.25, R.sy[1] + r * 0.35);
+        F.st.lean -= 0.2;
+      } else if (hookAtk && a.phase === 'wind') {
+        const sp = s.time * 16;
+        F.hold(1, R.sx[1] + r * 0.1 + Math.cos(sp) * r * 0.35, R.sy[1] - r * 0.7 + Math.sin(sp) * r * 0.2);
+      } else if (hookAtk) {
+        thrown = true;
+        F.strike(1, 0);
+      } else {
+        F.hold(1, r * 0.55, r * 0.35 + s.gait.cycle * r * 0.1);
+      }
+      if (a && !hookAtk) F.strike(0, r * 0.1);
+      F.draw(ctx, e, s, Art.torso.ghoul);
+      if (!thrown) {
+        const h = R.arm[1];
+        ctx.strokeStyle = '#8a8478'; ctx.lineWidth = 1.8; ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.moveTo(h.ex, h.ey); ctx.lineTo(h.ex, h.ey + r * 0.45); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#d8d2c4'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(h.ex + r * 0.12, h.ey + r * 0.55, r * 0.2, Math.PI * 0.9, Math.PI * 2.4); ctx.stroke();
+      }
+      F.fist(ctx, 1, s.body);
+    },
+
+    // A crystal with an eye, three shards orbiting it. On a volley the
+    // shards gather in front; before the beam the whole crystal kindles.
+    seer(ctx, e, s) {
+      const r = s.r, k = s.pose.tell;
+      const beam = e.atk && e.atk.def.shape === 'beams';
+      const spin = s.time * 2;
+      ctx.fillStyle = '#e6d8ff';
+      for (let i = 0; i < 3; i++) {
+        const ang = spin + i * 2.094;
+        const rad = r * (1.3 - (beam ? 0 : k * 0.5));
+        const px = Math.cos(ang) * rad + (beam ? 0 : k * r * 0.6), py = Math.sin(ang) * rad * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(px, py - r * 0.24); ctx.lineTo(px + r * 0.12, py); ctx.lineTo(px, py + r * 0.24); ctx.lineTo(px - r * 0.12, py);
+        ctx.closePath(); ctx.fill();
+      }
+      if (beam || k > 0) { ctx.shadowBlur = 10 + k * 18; ctx.shadowColor = s.accent; }
+      ctx.fillStyle = s.body;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.2); ctx.lineTo(r * 0.75, 0); ctx.lineTo(0, r * 1.0); ctx.lineTo(-r * 0.75, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.moveTo(0, -r * 1.2); ctx.lineTo(r * 0.75, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = s.dark;
+      ctx.beginPath(); ctx.moveTo(0, r * 1.0); ctx.lineTo(-r * 0.75, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      Art.blob(ctx, r * 0.1, -r * 0.05, r * 0.3, r * 0.2 + (beam ? k * r * 0.08 : 0), '#ffffff');
+      Art.blob(ctx, r * 0.2, -r * 0.05, r * 0.11, r * 0.11, beam && k > 0 ? '#ff5a3c' : '#2a1c4a');
+    },
+
+    // A fencer: hat and plume, cape, the off hand raised behind, the rapier
+    // drawn back en garde on the wind-up and out at full stretch on the
+    // blow. The riposte cuts across; the flèche blade glows red.
+    duelist(ctx, e, s) {
+      const r = s.r, F = Art.fig, a = e.atk;
+      F.begin(ctx, e, s, Art.figs.lean, s.dark, '#9a8a80', s.dark);
+      F.st.stance += r * 0.12;
+      F.body();
+      const R = F.R;
+      const ext = F.A.ext < 0 ? 0.55 : F.A.ext;
+      F.hold(1, R.sx[1] + R.reach * ext, R.sy[1] + r * 0.25 * (1 - ext));
+      F.hold(0, R.sx[0] - r * 0.45, R.sy[0] - r * 0.55);
+      F.draw(ctx, e, s, Art.torso.duelist);
+      const h = R.arm[1];
+      let ang = -0.15 * s.pose.tell;
+      if (a && a.def.id === 'riposte' && a.t >= a.def.wind) ang = U.lerp(-0.9, 0.7, U.clamp((a.t - a.def.wind) / (a.def.active + 0.08), 0, 1));
+      const red = a && a.def.kind === 'red' && a.t < a.def.wind + a.def.active;
+      ctx.strokeStyle = red ? '#ffb08a' : '#e8e8f0';
+      if (red) { ctx.shadowBlur = 10; ctx.shadowColor = '#ff5a3c'; }
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(h.ex, h.ey); ctx.lineTo(h.ex + Math.cos(ang) * r * 1.8, h.ey + Math.sin(ang) * r * 1.8); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#e2b34a'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(h.ex + Math.cos(ang) * r * 0.15, h.ey + Math.sin(ang) * r * 0.15, r * 0.2, ang - 1.6, ang + 1.6); ctx.stroke();
+      F.fist(ctx, 1, '#9a8a80');
+    },
+
+    // Molten stone. Both fists go up for the smash; for the leap it crouches
+    // deep, rises off the floor (its shadow stays where it took off) and
+    // comes down with its arms over its head.
+    slaghulk(ctx, e, s) {
+      const r = s.r, F = Art.fig, a = e.atk;
+      const leap = a && a.def.shape === 'leap';
+      let lift = 0;
+      if (leap && a.t >= a.def.wind && a.t < a.def.wind + a.def.active) {
+        lift = Math.sin(U.clamp((a.t - a.def.wind) / a.def.active, 0, 1) * Math.PI) * r * 1.8;
+        ctx.translate(0, -lift);
+      }
+      F.begin(ctx, e, s, Art.figs.brute, s.dark, s.body, s.dark);
+      if (leap && a.t < a.def.wind) F.st.crouch += r * 0.2 * s.pose.tell;
+      F.body();
+      const R = F.R;
+      const smashWind = a && a.def.id === 'smash' && a.t < a.def.wind;
+      if (lift > 0 || smashWind || (leap && a.t < a.def.wind)) {
+        F.hold(1, R.sx[1] + r * 0.2, R.sy[1] - r * (0.5 + 0.45 * (lift > 0 ? 1 : s.pose.tell)));
+        F.hold(0, R.sx[0] + r * 0.1, R.sy[0] - r * (0.5 + 0.45 * (lift > 0 ? 1 : s.pose.tell)));
+      } else {
+        F.hold(1, r * (0.9 + s.pose.tell * 0.55), r * 0.35 + s.gait.cycle * r * 0.08);
+      }
+      F.draw(ctx, e, s, Art.torso.slaghulk);
+    },
+
     // Update 5.0: the Cursed-Totem companion is drawn as the companion it
     // was (Art.ally), in the totem's red; the plain figure if that is unknown.
     turncoat(ctx, e, s) {
@@ -752,6 +962,107 @@ const Art = {
         Art.blob(ctx, s.r * 1.05, -s.r * 0.35 - s.pose.tell * s.r * 0.15, 2.4, 2.4, '#ff3b1f');
         ctx.shadowBlur = 0;
       }
+    },
+
+    /* ---------------- Update 5.0: three more for Day-ZEE ---------------- */
+
+    // Mines on the pack; one raised to throw on the wind-up, or the
+    // entrenching tool raised to chop.
+    sapper(ctx, e, s) {
+      Art.zombie(ctx, e, s, Art.looks.sapper);
+      if (s.pose.tell <= 0) return;
+      const h = Art.fig.R.arm[1], r = s.r;
+      if (e.atk && e.atk.def.mine) {
+        Art.blob(ctx, h.ex, h.ey - r * 0.12, r * 0.3, r * 0.16, '#5c5a46');
+        Art.blob(ctx, h.ex, h.ey - r * 0.2, r * 0.07, r * 0.05, '#ff3b1f');
+      } else {
+        Art.limb(ctx, h.ex, h.ey, h.ex - r * 0.2, h.ey - r * 0.9, 2.4, '#6b5334');
+        ctx.fillStyle = '#8a8f96';
+        ctx.fillRect(h.ex - r * 0.42, h.ey - r * 1.25, r * 0.42, r * 0.38);
+      }
+      Art.fig.fist(ctx, 1, Art.looks.sapper.skin);
+    },
+
+    // The fuel tank is on its back (the side that takes double damage); the
+    // nozzle's pilot light flares on the wind-up, then the flame plays out
+    // along the cone it is aiming.
+    incinerator(ctx, e, s) {
+      const r = s.r;
+      Art.zombie(ctx, e, s, Art.looks.incinerator);
+      const nx = r * 0.95, ny = -r * 0.05;
+      ctx.fillStyle = '#2a2a2e';
+      ctx.fillRect(r * 0.2, ny - r * 0.1, r * 0.8, r * 0.2);
+      ctx.fillStyle = '#4a4a52';
+      ctx.fillRect(r * 0.85, ny - r * 0.14, r * 0.22, r * 0.28);
+      const a = e.atk;
+      const burning = a && a.def.cone && a.phase === 'active';
+      ctx.shadowBlur = 8 + s.pose.tell * 10; ctx.shadowColor = '#ff8a3c';
+      Art.blob(ctx, nx + r * 0.18, ny, r * (0.08 + s.pose.tell * 0.12), r * (0.08 + s.pose.tell * 0.1), '#ffd479');
+      ctx.shadowBlur = 0;
+      if (burning) {
+        // Flipped, not rotated: turn back to the real aim to play the flame.
+        ctx.save();
+        ctx.translate(nx + r * 0.2, ny);
+        ctx.rotate(s.flip > 0 ? a.angle : Math.PI - a.angle);
+        const len = a.def.reach, half = a.def.arc / 2;
+        const g = ctx.createLinearGradient(0, 0, len, 0);
+        g.addColorStop(0, 'rgba(255,240,180,.95)');
+        g.addColorStop(0.35, 'rgba(255,138,60,.8)');
+        g.addColorStop(1, 'rgba(200,40,20,0)');
+        ctx.fillStyle = g;
+        ctx.globalAlpha = 0.75 + Math.sin(s.time * 40) * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(half) * len, Math.sin(half) * len + Math.sin(s.time * 23) * 4);
+        ctx.quadraticCurveTo(len * 1.08, 0, Math.cos(half) * len, -Math.sin(half) * len + Math.sin(s.time * 19) * 4);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      Art.fig.fist(ctx, 1, Art.looks.incinerator.skin);
+    },
+
+    // Lanky, jaw hanging; the head goes back and the jaw drops on the
+    // wind-up, and rings of sound roll off it on the shriek.
+    screamer(ctx, e, s) {
+      Art.zombie(ctx, e, s, Art.looks.screamer);
+      const a = e.atk;
+      if (a && a.def.rally && a.t >= a.def.wind) {
+        const k = U.clamp((a.t - a.def.wind) / (a.def.active + a.def.recover), 0, 1);
+        ctx.strokeStyle = '#ff5a3c';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 3; i++) {
+          const rr = s.r * (0.6 + k * 2.2 + i * 0.5);
+          ctx.globalAlpha = (1 - k) * (0.8 - i * 0.2);
+          ctx.beginPath(); ctx.arc(s.r * 0.4, -s.r * 0.85, rr, -0.8, 0.8); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+    },
+
+    // A disc in the dirt. It drops in, arms, blinks; lit, it blinks fast and
+    // shows how far it reaches.
+    landmine(ctx, e, s) {
+      const r = s.r, arm = e.armT > 0;
+      const fall = arm ? e.armT * r * 2.2 : 0;
+      if (e.lit || !arm) {
+        ctx.globalAlpha = e.lit ? 0.5 + Math.sin(s.time * 30) * 0.2 : 0.3;
+        ctx.strokeStyle = '#ff3b1f';
+        ctx.lineWidth = e.lit ? 2.5 : 1.2;
+        ctx.setLineDash([6, 6]);
+        // Armed: how close sets it off. Lit: how far the blast reaches.
+        ctx.beginPath(); ctx.arc(0, 0, e.lit ? e.def.suicide.radius : e.def.suicide.trigger, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+      Art.blob(ctx, 0, r * 0.2 - fall, r * 1.1, r * 0.62, s.dark);
+      Art.blob(ctx, 0, -fall, r, r * 0.55, s.body);
+      ctx.strokeStyle = s.dark; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(0, -fall, r * 0.6, r * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
+      const on = e.lit ? Math.sin(s.time * 34) > 0 : !arm && Math.sin(s.time * 6 + (e.bob || 0)) > 0.4;
+      ctx.fillStyle = on ? '#ff3b1f' : '#5a1410';
+      if (on) { ctx.shadowBlur = 10; ctx.shadowColor = '#ff3b1f'; }
+      Art.blob(ctx, 0, -fall - r * 0.12, r * 0.2, r * 0.16, ctx.fillStyle);
+      ctx.shadowBlur = 0;
     },
 
     sunminion(ctx, e, s) {
@@ -1818,6 +2129,44 @@ Art.looks = {
   grenadier: { shirt: null, skin: '#9aa87a', helmet: '#5a4a2a', vest: '#4a3a1e', hands: 'grenade' },
   riot: { shirt: null, skin: '#8a9a7a', helmet: '#1c222c', visor: true, hands: 'shield' },
   sniper: { shirt: '#4a5a3a', skin: '#8a9a7a', hood: '#3c4a2c', ghillie: true, hands: 'rifle', len: 1.6 },
+  // Update 5.0.
+  sapper: {
+    shirt: null, skin: '#9aa87a', helmet: '#4a4a32', vest: '#3a3a26', hands: 'grenade',
+    // A pack of mines on the back.
+    extra(ctx, e, s, r) {
+      ctx.fillStyle = '#3a3a26';
+      ctx.fillRect(-r * 0.85, -r * 0.6, r * 0.4, r * 0.95);
+      for (let i = 0; i < 3; i++) {
+        Art.blob(ctx, -r * 0.65, -r * 0.45 + i * r * 0.3, r * 0.22, r * 0.11, '#5c5a46');
+        Art.blob(ctx, -r * 0.65, -r * 0.49 + i * r * 0.3, r * 0.05, r * 0.04, '#8a2a1a');
+      }
+    },
+  },
+  incinerator: {
+    shirt: null, skin: '#8a9a6a', vest: '#4a3a1e', belly: 1.15, hands: 'gun',
+    // The fuel tank on the back, glowing at the seams, and a gas mask.
+    extra(ctx, e, s, r) {
+      ctx.fillStyle = '#7a2a1a';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(-r * 1.0, -r * 0.75, r * 0.5, r * 1.2, r * 0.2) : ctx.rect(-r * 1.0, -r * 0.75, r * 0.5, r * 1.2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,170,70,${0.45 + Math.sin(s.time * 5 + (e.bob || 0)) * 0.25})`;
+      ctx.fillRect(-r * 0.97, -r * 0.2, r * 0.44, r * 0.08);
+      ctx.fillRect(-r * 0.97, r * 0.15, r * 0.44, r * 0.08);
+      ctx.fillStyle = '#2a2a24';
+      ctx.fillRect(r * 0.2, -r * 1.0, r * 0.45, r * 0.35);
+      ctx.fillStyle = '#c8452f';
+      ctx.fillRect(r * 0.3, -r * 1.15, r * 0.3, r * 0.12);
+    },
+  },
+  screamer: {
+    shirt: '#5a4a4a', skin: null, lean: 0.25, lanky: true,
+    // The jaw hangs open, and drops further as the shriek is drawn in.
+    extra(ctx, e, s, r) {
+      const k = e.atk && e.atk.def.rally ? s.pose.tell : 0;
+      Art.blob(ctx, r * 0.4, -r * 0.62 + k * r * 0.12, r * 0.15, r * (0.1 + k * 0.22), '#2a0c0c');
+    },
+  },
   colonel: {
     shirt: '#4a5a32', skin: '#9aa87a', vest: '#3a4426', belly: 1.1, hands: 'rifle', len: 1.3,
     // Officer's cap and a chest of medals.
@@ -2062,6 +2411,97 @@ Art.torso = {
     ctx.beginPath(); ctx.moveTo(r * 0.4, -r * 0.6); ctx.lineTo(r * 0.55, -r * 1.15); ctx.lineTo(r * 0.15, -r * 0.75); ctx.fill();
     Art.blob(ctx, 0, -r * 1.05, r * 0.2, r * 0.3 + Math.sin(s.time * 20) * 1.5, '#ffd479');
     Art.eyes(ctx, r * 0.15, -r * 0.2, 3.2, 3, '#fff1c9');
+  },
+
+  /* Update 5.0 bestiary. */
+  chanter(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.7, r * 0.95); ctx.lineTo(-r * 0.45, -r * 0.7);
+    ctx.lineTo(r * 0.45, -r * 0.7); ctx.lineTo(r * 0.7, r * 0.95);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = s.dark;
+    ctx.fillRect(-r * 0.55, r * 0.05, r * 1.1, r * 0.16);
+    // Hood, and a deer skull for a face, antlers through the cloth.
+    ctx.strokeStyle = '#e8e2d0'; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.15, -r * 1.25); ctx.lineTo(-r * 0.45, -r * 1.75); ctx.lineTo(-r * 0.6, -r * 1.65);
+    ctx.moveTo(-r * 0.33, -r * 1.55); ctx.lineTo(-r * 0.2, -r * 1.8);
+    ctx.moveTo(r * 0.2, -r * 1.25); ctx.lineTo(r * 0.45, -r * 1.75); ctx.lineTo(r * 0.62, -r * 1.68);
+    ctx.stroke();
+    Art.blob(ctx, 0, -r * 0.95, r * 0.5, r * 0.48, s.dark);
+    Art.blob(ctx, r * 0.1, -r * 0.92, r * 0.3, r * 0.36, '#e8e2d0');
+    ctx.fillStyle = e.mend ? '#c8ffb0' : '#5a8a4a';
+    ctx.fillRect(r * 0.0, -r * 1.02, r * 0.1, r * 0.1);
+    ctx.fillRect(r * 0.2, -r * 1.02, r * 0.1, r * 0.1);
+  },
+
+  ghoul(ctx, e, s) {
+    const r = s.r;
+    // A hunched back, the head hanging out in front of it.
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.35, r * 0.7);
+    ctx.quadraticCurveTo(-r * 0.8, -r * 0.55, r * 0.05, -r * 0.85);
+    ctx.quadraticCurveTo(r * 0.55, -r * 0.75, r * 0.42, -r * 0.15);
+    ctx.lineTo(r * 0.3, r * 0.7);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = s.dark; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.moveTo(r * 0.05, -r * 0.3 + i * r * 0.22); ctx.lineTo(r * 0.38, -r * 0.22 + i * r * 0.22); ctx.stroke();
+    }
+    // The chain wound over the shoulder.
+    ctx.strokeStyle = '#8a8478'; ctx.lineWidth = 2; ctx.setLineDash([3, 2]);
+    ctx.beginPath(); ctx.moveTo(-r * 0.55, -r * 0.5); ctx.lineTo(r * 0.35, r * 0.45); ctx.stroke();
+    ctx.setLineDash([]);
+    // A pale skull of a face, the jaw dropping on the wind-up.
+    Art.blob(ctx, r * 0.48, -r * 0.78, r * 0.3, r * 0.27, '#d8d0b8');
+    Art.blob(ctx, r * 0.58, -r * 0.52 + s.pose.tell * r * 0.1, r * 0.18, r * 0.09, s.dark);
+    Art.eyes(ctx, r * 0.55, -r * 0.88, 2.6, 2.4, e.aggro ? '#ffd23a' : '#4a463c');
+  },
+
+  duelist(ctx, e, s) {
+    const r = s.r;
+    // The cape behind, swinging with the step.
+    ctx.fillStyle = s.dark;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.3, -r * 0.8); ctx.lineTo(-r * 0.95, r * 0.75 + s.gait.cycle * r * 0.15);
+    ctx.lineTo(-r * 0.2, r * 0.6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = s.body;
+    ctx.fillRect(-r * 0.38, -r * 0.82, r * 0.76, r * 1.32);
+    ctx.fillStyle = '#e2b34a';
+    ctx.fillRect(-r * 0.38, r * 0.15, r * 0.76, r * 0.1);
+    Art.blob(ctx, r * 0.05, -r * 1.08, r * 0.32, r * 0.34, '#9a8a80');
+    // Wide hat with a plume.
+    ctx.fillStyle = '#1e1416';
+    ctx.fillRect(-r * 0.45, -r * 1.36, r * 1.0, r * 0.1);
+    ctx.fillRect(-r * 0.2, -r * 1.6, r * 0.5, r * 0.26);
+    Art.blob(ctx, -r * 0.3, -r * 1.62, r * 0.32, r * 0.1, s.body);
+    ctx.fillStyle = '#ffb347';
+    ctx.fillRect(r * 0.12, -r * 1.12, r * 0.1, r * 0.08);
+  },
+
+  slaghulk(ctx, e, s) {
+    const r = s.r;
+    ctx.fillStyle = s.body;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.95, r * 0.55); ctx.lineTo(-r * 0.85, -r * 0.7);
+    ctx.lineTo(r * 0.85, -r * 0.75); ctx.lineTo(r * 0.95, r * 0.55);
+    ctx.closePath(); ctx.fill();
+    // Lava in the cracks, brighter as it loads.
+    ctx.strokeStyle = '#ff8a3c';
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.55 + Math.sin(s.time * 3 + (e.bob || 0)) * 0.2 + s.pose.tell * 0.3;
+    ctx.shadowBlur = 8; ctx.shadowColor = '#ff8a3c';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.5, -r * 0.6); ctx.lineTo(-r * 0.2, -r * 0.1); ctx.lineTo(-r * 0.45, r * 0.4);
+    ctx.moveTo(r * 0.2, -r * 0.65); ctx.lineTo(r * 0.45, -r * 0.15); ctx.lineTo(r * 0.3, r * 0.35);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+    Art.blob(ctx, r * 0.1, -r * 0.95, r * 0.38, r * 0.32, s.dark);
+    Art.eyes(ctx, r * 0.15, -r * 1.02, 3.6, 3, '#ffb347');
   },
 };
 

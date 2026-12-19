@@ -125,6 +125,57 @@ Object.assign(ENEMY_TYPES, {
     ],
   },
 
+  /* ---------------- Update 5.0: three more ---------------- */
+
+  /* Tosses mines at your feet. A mine is live after a beat, blinks, and
+     goes off a moment after anything steps near it — or the moment it is
+     shot, which is the safe way to clear one. Three in the ground at most. */
+  sapper: {
+    name: 'Sapper', hp: 82, speed: 56, radius: 13, xp: 24, gold: 14,
+    ai: 'ranged', keepAt: 260, color: '#7a7450', dark: '#2e2c1c', zombie: true, military: true,
+    attacks: [
+      { id: 'plant', kind: 'red', shape: 'mine', range: 420, minRange: 90,
+        wind: 0.6, active: 0.06, recover: 0.5, damage: 0, cd: 3.2,
+        mine: { type: 'landmine', max: 3, arm: 0.9 } },
+      { id: 'shovel', kind: 'blue', shape: 'melee', range: 78, reach: 56, arc: 1.6,
+        wind: 0.45, active: 0.13, recover: 0.45, damage: 15, cd: 1.6, lunge: 260 },
+    ],
+  },
+  landmine: {
+    name: 'Landmine', hp: 1, speed: 0, radius: 8, xp: 0, gold: 0,
+    ai: 'static', color: '#5c5a46', dark: '#24231a', noLoot: true, lifespan: 24,
+    suicide: { damage: 30, radius: 92, fuse: 0.55, trigger: 62 },
+    attacks: [],
+  },
+  /* A cone of fire you have to leave, held for over a second and turning
+     after you. The fuel tank on its back takes double damage, and when it
+     falls the tank goes up a beat later. */
+  incinerator: {
+    name: 'Incinerator', hp: 140, speed: 48, radius: 15, xp: 30, gold: 18,
+    ai: 'chase', color: '#8a6a3a', dark: '#3a2a14', zombie: true, military: true,
+    weakBack: 2, deathBlast: { damage: 26, radius: 100, delay: 0.7 },
+    attacks: [
+      { id: 'torch', kind: 'red', shape: 'cone', range: 170, reach: 150, arc: 0.9,
+        wind: 0.8, active: 1.4, recover: 0.8, damage: 9, cd: 4.5,
+        cone: { every: 0.25, track: 0.9, puddleEvery: 2, puddle: 34, puddleLife: 2.5 } },
+      { id: 'bash', kind: 'blue', shape: 'melee', range: 76, reach: 54, arc: 1.5,
+        wind: 0.5, active: 0.14, recover: 0.5, damage: 16, cd: 1.8, lunge: 200 },
+    ],
+  },
+  /* Its shriek frenzies every other zombie that hears it — faster feet,
+     faster blows, a red glow — for six seconds. Kill it first. */
+  screamer: {
+    name: 'Screamer', hp: 66, speed: 72, radius: 12, xp: 22, gold: 12,
+    ai: 'ranged', keepAt: 170, color: '#b8a890', dark: '#4a3c30', zombie: true,
+    attacks: [
+      { id: 'scratch', kind: 'blue', shape: 'melee', range: 72, reach: 48, arc: 1.6,
+        wind: 0.38, active: 0.1, recover: 0.38, damage: 11, cd: 1.3, lunge: 340 },
+      { id: 'shriek', kind: 'red', shape: 'nova', range: 300, reach: 130, arc: Math.PI * 2,
+        wind: 0.85, active: 0.1, recover: 0.9, damage: 10, cd: 7, color: '#ff5a3c',
+        rally: { radius: 360, time: 6 } },
+    ],
+  },
+
   /* The Sun God's helpers. 10,000 HP each, and never more than two. */
   sunminion: {
     name: 'Sun Minion', hp: 10000, speed: 74, radius: 17, xp: 220, gold: 140,

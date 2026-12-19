@@ -408,6 +408,12 @@ class Audio2 {
   }
 
   ward() { this.sweep(600, 1800, 0.3, 0.07, 'sine'); }
+
+  // Update 5.0: the Incinerator's flame, a low roar that does not stack.
+  flame() {
+    if (!this.limit('flame', 0.22)) return;
+    this.noise({ dur: 0.3, gain: 0.08, from: 700, to: 220, q: 0.7, type: 'lowpass' });
+  }
 }
 
 /* ================================================================= */

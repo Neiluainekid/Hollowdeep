@@ -1199,7 +1199,8 @@ class Projectile {
 
     if (this.owner === 'player') {
       for (const e of game.enemyHash.query(this.x, this.y, this.radius + 48, this._q)) {
-        if (e.dead || this.hits.has(e)) continue;
+        // Update 5.0: shots fly over a burrowed worm and under a leaping hulk.
+        if (e.dead || this.hits.has(e) || e.untouchable) continue;
         if (U.dist(this.x, this.y, e.x, e.y) > e.radius + this.radius) continue;
         this.hits.add(e);
         let dmg = this.damage;
@@ -1266,6 +1267,8 @@ class Projectile {
           if (this.shooter) this.shooter.onParried(game);
           return;
         }
+        // Update 5.0: a Chain Ghoul's hook that lands reels you in.
+        if (this.hook && result === 'hit' && this.shooter) this.shooter.hooked(game, p);
         if (!this.pierce || result === 'dodge') { this.splat(game); this.dead = true; }
         return;
       }
@@ -1377,6 +1380,25 @@ class Projectile {
     ctx.rotate(Math.atan2(this.vy, this.vx));
     ctx.shadowBlur = 14; ctx.shadowColor = this.color;
     switch (this.style) {
+      case 'hook': {
+        // Update 5.0: the Chain Ghoul's hook, the chain paying out behind it.
+        ctx.restore();
+        const sh = this.shooter;
+        if (sh && !sh.dead && this.owner === 'enemy') {
+          ctx.save();
+          ctx.strokeStyle = '#8a8478'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(this.x, this.y); ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(Math.atan2(this.vy, this.vx));
+        ctx.strokeStyle = this.color; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(-r * 1.2, 0); ctx.lineTo(r * 0.8, 0);
+        ctx.arc(r * 0.2, 0, r * 0.6, 0, Math.PI * 1.2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(r * 0.2, 0, r * 0.6, 0, -Math.PI * 1.2, true); ctx.stroke();
+        break;
+      }
       case 'beam':
         // A laser bolt: a hot white core inside a coloured streak.
         ctx.fillStyle = this.color;
@@ -1438,6 +1460,15 @@ const PARRY = {
   vuln: 1.6,         // damage multiplier against a staggered enemy
   perfectOdds: 20,   // 1-in-20 parries execute a non-boss outright
   flash: 0.4,        // the success afterglow (and the riposte animation) lasts this long
+};
+
+/* Update 5.0 bestiary tuning that is not one creature's own number. */
+const ENEMY_RULES = {
+  backArc: 2.1,        // radians off the facing that count as "from behind" (weakBack)
+  frenzyMul: 1.3,      // a Screamer's rally: speed and attack tempo
+  splitKick: 220,      // how hard a split ooze's halves spring apart
+  reelGap: 28,         // a hooked player stops this far outside the Ghoul
+  mineSpread: 36,      // how far from your feet a Sapper's mine lands
 };
 
 /* Enemies no longer damage you by touching you. Every attack is a wind-up you
@@ -1621,6 +1652,109 @@ const ENEMY_TYPES = {
       // Long, narrow and unblockable: step to the side, not backwards.
       { id: 'thrust', kind: 'red', shape: 'melee', range: 120, reach: 104, arc: 0.55,
         wind: 0.62, active: 0.14, recover: 0.7, damage: 24, cd: 4.2, lunge: 520 },
+    ],
+  },
+
+  /* ---------------- Update 5.0 bestiary: the deep ----------------
+     Seven more, each with one rule of its own. `followUp` attacks are never
+     chosen on their own: they only come straight after the attack whose
+     `next` names them (or a landed hook), so a string reads as a string. */
+
+  /* Tripolisis. Swims under the floor: while it is burrowed nothing can
+     touch it, and the ring that follows the mound is the whole warning —
+     it surfaces in a burst where the ring closes. */
+  delveworm: {
+    name: 'Delve Worm', hp: 58, speed: 62, radius: 13, xp: 16, gold: 8,
+    ai: 'chase', color: '#c99a7a', dark: '#5a3a2a',
+    attacks: [
+      { id: 'bite', kind: 'blue', shape: 'melee', range: 74, reach: 50, arc: 1.6,
+        wind: 0.42, active: 0.12, recover: 0.42, damage: 11, cd: 1.4, lunge: 300 },
+      { id: 'erupt', kind: 'red', shape: 'nova', range: 420, minRange: 130, reach: 74, arc: Math.PI * 2,
+        wind: 1.45, active: 0.1, recover: 0.7, damage: 20, cd: 5.5, color: '#c99a7a',
+        burrow: { speed: 240, settle: 0.4 } },
+    ],
+  },
+  /* Tripolisis. Hangs back and mends the most hurt creature near it — a
+     green tether while it chants. Hit it and the chant breaks. */
+  chanter: {
+    name: 'Grave Chanter', hp: 52, speed: 56, radius: 13, xp: 22, gold: 12,
+    ai: 'ranged', keepAt: 280, color: '#b8c9a0', dark: '#3a4430',
+    mend: { range: 330, channel: 1.3, heal: 0.35, cd: 6, below: 0.8 },
+    attacks: [
+      { id: 'hexbolt', kind: 'blue', shape: 'shot', range: 460,
+        wind: 0.5, active: 0.06, recover: 0.5, damage: 10, cd: 2.0,
+        shot: { speed: 270, radius: 6, color: '#a8f08a' } },
+    ],
+  },
+  /* Tripolisis. Kill it and it splits in two smaller oozes (once). */
+  ooze: {
+    name: 'Gloom Ooze', hp: 92, speed: 50, radius: 17, xp: 22, gold: 10,
+    ai: 'chase', color: '#5e6fb8', dark: '#232a52',
+    split: { count: 2, scale: 0.62, hp: 0.35, reward: 0.3 },
+    attacks: [
+      { id: 'slap', kind: 'blue', shape: 'melee', range: 78, reach: 54, arc: 1.7,
+        wind: 0.46, active: 0.14, recover: 0.46, damage: 12, cd: 1.5, lunge: 300 },
+      { id: 'engulf', kind: 'red', shape: 'melee', range: 84, reach: 62, arc: 2.5,
+        wind: 0.8, active: 0.18, recover: 0.8, damage: 22, cd: 5, lunge: 220 },
+    ],
+  },
+  /* Tripolisis. Throws a chain hook; catch it and you are dragged in for a
+     rend you can parry. The hook itself cannot be parried — sidestep it. */
+  ghoul: {
+    name: 'Chain Ghoul', hp: 84, speed: 70, radius: 14, xp: 26, gold: 13,
+    ai: 'chase', color: '#a39a7f', dark: '#2e2a24',
+    reel: { time: 0.7, speed: 540, then: 'rend' },
+    attacks: [
+      { id: 'claw', kind: 'blue', shape: 'melee', range: 76, reach: 54, arc: 1.6,
+        wind: 0.4, active: 0.12, recover: 0.4, damage: 12, cd: 1.4, lunge: 320 },
+      { id: 'hook', kind: 'red', shape: 'shot', range: 400, minRange: 120,
+        wind: 0.75, active: 0.06, recover: 0.5, damage: 10, cd: 5,
+        shot: { speed: 560, radius: 6, color: '#d8d2c4', hook: true, style: 'hook' } },
+      { id: 'rend', kind: 'blue', shape: 'melee', range: 90, reach: 66, arc: 1.9, followUp: true,
+        wind: 0.36, active: 0.14, recover: 0.5, damage: 16, cd: 0, lunge: 260 },
+    ],
+  },
+
+  /* Sarapolis. A floating crystal: shards you can parry, and a beam that
+     sweeps through you — the dashed line shows where it starts. */
+  seer: {
+    name: 'Glass Seer', hp: 66, speed: 70, radius: 13, xp: 24, gold: 12,
+    ai: 'ranged', keepAt: 300, color: '#c9a8ff', dark: '#4a3a78', flying: true,
+    attacks: [
+      { id: 'shards', kind: 'blue', shape: 'shot', range: 480,
+        wind: 0.48, active: 0.06, recover: 0.45, damage: 9, cd: 2.0, count: 3, spread: 0.16,
+        shot: { speed: 400, radius: 4, color: '#e6d8ff' } },
+      { id: 'refract', kind: 'red', shape: 'beams', range: 420, minRange: 110,
+        wind: 0.6, active: 0.06, recover: 1.3, damage: 22, cd: 6,
+        beams: { pattern: 'sweep', arc: 1.4, wind: 0.55, active: 0.8, width: 16, len: 440, color: '#c9a8ff' } },
+    ],
+  },
+  /* Sarapolis. Circles you at sword's length and fences in strings:
+     thrust (blue), riposte (blue), flèche (red). Parry the first and the
+     rest never comes. */
+  duelist: {
+    name: 'Cinder Duelist', hp: 88, speed: 96, radius: 13, xp: 28, gold: 14,
+    ai: 'ranged', keepAt: 60, color: '#d8603c', dark: '#4a1c12',
+    attacks: [
+      { id: 'thrust', kind: 'blue', shape: 'melee', range: 112, reach: 84, arc: 0.8, next: 'riposte',
+        wind: 0.4, active: 0.1, recover: 0.16, damage: 11, cd: 3.2, lunge: 480 },
+      { id: 'riposte', kind: 'blue', shape: 'melee', range: 100, reach: 70, arc: 1.5, next: 'fleche', followUp: true,
+        wind: 0.3, active: 0.1, recover: 0.16, damage: 11, cd: 0, lunge: 260 },
+      { id: 'fleche', kind: 'red', shape: 'melee', range: 130, reach: 110, arc: 0.5, followUp: true,
+        wind: 0.55, active: 0.16, recover: 0.8, damage: 22, cd: 0, lunge: 620 },
+    ],
+  },
+  /* Sarapolis. Leaps: the marker is where it lands, it cannot be touched in
+     the air, and the floor stays molten after. */
+  slaghulk: {
+    name: 'Slag Hulk', hp: 150, speed: 44, radius: 19, xp: 34, gold: 17,
+    ai: 'chase', color: '#7a5a4a', dark: '#2e1e18',
+    attacks: [
+      { id: 'smash', kind: 'blue', shape: 'melee', range: 82, reach: 62, arc: 1.8,
+        wind: 0.55, active: 0.16, recover: 0.6, damage: 18, cd: 2.0, lunge: 140 },
+      { id: 'meteor', kind: 'red', shape: 'leap', range: 380, minRange: 140,
+        wind: 0.7, active: 0.75, recover: 0.7, damage: 28, cd: 6,
+        impactRadius: 96, impactColor: '#ff8a3c', leaves: 'fire' },
     ],
   },
 
@@ -1832,10 +1966,24 @@ class Enemy {
     this.dotT = 0;
     this.tempo = 1;        // hard mode and Judgement 2.0 attack faster
     this.summoner = null;  // who called it, for summon caps
+    // Update 5.0 bestiary.
+    this.burrowed = false; // Delve Worm under the floor
+    this.airborne = false; // Slag Hulk mid-leap
+    this.nextAtk = null;   // the next blow of a string, or the rend after a hook
+    this.mend = null;      // Grave Chanter: { target, t } while it chants
+    this.mendCd = U.rand(1.5, 3);
+    this.reelT = 0;        // Chain Ghoul: dragging the player in
+    this.frenzyT = 0;      // whipped up by a Screamer
+    this.gen = 0;          // Gloom Ooze: 1 once it has split
+    this.armT = 0;         // a Sapper's mine: seconds until it is live
+    this.age = 0;
     this._q = [];
   }
 
   canAct() { return this.stun <= 0 && this.stagger <= 0; }
+
+  // Under the floor or in the air: nothing can reach it.
+  get untouchable() { return this.burrowed || this.airborne; }
 
   // Bosses and minibosses: too heavy to throw around, root, fling or swap.
   get isHeavyweight() { return !!(this.def.boss || this.def.big); }
@@ -1873,7 +2021,7 @@ class Enemy {
 
   // Companions and minions leave John Space alone while he is deciding about
   // you — hitting him is your call, not theirs.
-  get targetable() { return !this.dead && !this.neutral && !this.trial; }
+  get targetable() { return !this.dead && !this.neutral && !this.trial && !this.untouchable; }
 
   /* E on John Space: he fights you, and you are not allowed to fight back. */
   startTrial(game) {
@@ -1964,6 +2112,7 @@ class Enemy {
   blast(game) {
     const s = this.def.suicide;
     const p = game.player;
+    this.blown = true;      // a mine that is shot goes off once, not twice
     game.fx.ring(this.x, this.y, s.radius * 0.6, '#ff8a3c', 44);
     game.fx.spark(this.x, this.y, {
       count: 46, color: ['#ff8a3c', '#ffd479', '#ffffff'],
@@ -2005,6 +2154,7 @@ class Enemy {
       this.hp = l.hp; this.maxHp = l.maxHp;
       return;
     }
+    if (this.untouchable) return;
     if (this.hexT > 0) n *= 1 + this.hexAmt;
     if (src === 'player' && this.isHeavyweight && game.player.bossDmg) n *= 1 + game.player.bossDmg;
     // Hit John Space once — neutral or mid-trial — and the arrangement is over.
@@ -2020,6 +2170,12 @@ class Enemy {
       const from = U.angle(this.x, this.y, srcX, srcY);
       if (Math.abs(U.angleDiff(this.face, from)) < 1.15) { n *= 0.3; blocked = true; }
     }
+    // Update 5.0: the Incinerator's fuel tank is on its back — flank it.
+    let weak = false;
+    if (this.def.weakBack && srcX !== undefined && src !== 'dot') {
+      const from = U.angle(this.x, this.y, srcX, srcY);
+      if (Math.abs(U.angleDiff(this.face, from)) > ENEMY_RULES.backArc) { n *= this.def.weakBack; weak = true; }
+    }
 
     const dmg = Math.max(1, Math.round(n));
     if (blocked) {
@@ -2029,9 +2185,11 @@ class Enemy {
         spread: 0.8, speedMax: 150, lifeMax: 0.3, sizeMax: 2.5,
       });
     }
+    if (weak) game.fx.text(this.x, this.y - this.radius - 18, 'TANK HIT', '#ffb347', 12);
     this.hp -= dmg;
     this.flash = 0.13;
     this.aggro = true;
+    if (this.mend) this.breakMend(game);
     game.fx.text(this.x, this.y - this.radius - 6, crit ? `${dmg}!` : `${dmg}`,
       crit ? '#ffd479' : src === 'dot' ? '#b8e07a' : '#ffffff', crit ? 19 : src === 'dot' ? 12 : 14);
     if (src === 'player') Mods.apply(game.player, this, game, dmg);
@@ -2057,9 +2215,161 @@ class Enemy {
     game.audio.telegraph('red');
   }
 
+  /* ---------------- Update 5.0 bestiary ---------------- */
+
+  splitApart(game) {
+    const s = this.def.split;
+    for (let i = 0; i < s.count; i++) {
+      const a = this.face + Math.PI / 2 + i * Math.PI;
+      const r = this.def.radius * s.scale;
+      const spot = game.safeSpawnNear(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r, 20, a, r + 1);
+      const c = game.spawnEnemy(this.type, spot.x, spot.y, this.tier, false, this.room);
+      c.gen = 1;
+      c.radius = r;
+      c.maxHp = c.hp = Math.max(1, Math.round(c.maxHp * s.hp));
+      c.xpValue = Math.round(c.xpValue * s.reward);
+      c.goldValue = Math.round(c.goldValue * s.reward);
+      c.summoner = this.summoner;
+      c.aggro = true;
+      c.stun = 0.35;          // a beat to land before it fights
+      c.vx = Math.cos(a) * ENEMY_RULES.splitKick;
+      c.vy = Math.sin(a) * ENEMY_RULES.splitKick;
+    }
+    game.fx.text(this.x, this.y - this.radius - 22, 'SPLIT!', this.def.color, 15);
+  }
+
+  /* Grave Chanter: picks the most hurt creature in reach and chants over it.
+     Returns true while it is busy chanting (it stands still). */
+  updateMend(dt, game) {
+    const m = this.def.mend;
+    if (this.mend) {
+      const t = this.mend.target;
+      if (t.dead || !this.canAct()) { this.mend = null; this.mendCd = m.cd * 0.5; return false; }
+      this.mend.t += dt * this.tempo;
+      if (this.mend.t >= m.channel) {
+        const heal = Math.round(t.maxHp * m.heal);
+        t.hp = Math.min(t.maxHp, t.hp + heal);
+        game.fx.ring(t.x, t.y, t.radius * 1.6, '#a8f08a', 26);
+        game.fx.spark(t.x, t.y, { count: 14, color: ['#a8f08a', '#ffffff'], speedMax: 140, lifeMax: 0.5, gravity: -200 });
+        game.fx.text(t.x, t.y - t.radius - 20, `+${heal}`, '#a8f08a', 15);
+        game.audio.blip(660, 0.18, 0.08, 'sine');
+        this.mend = null;
+        this.mendCd = m.cd;
+        return false;
+      }
+      return true;
+    }
+    this.mendCd -= dt;
+    if (this.mendCd > 0 || !this.aggro || this.atk || !this.canAct() || this.dizzy > 0) return false;
+    let best = null, bestF = m.below;
+    for (const o of game.enemyHash.query(this.x, this.y, m.range, this._q)) {
+      if (o === this || !o.targetable || o.isHeavyweight || o.def.noLoot) continue;
+      const f = o.hp / o.maxHp;
+      if (f < bestF && U.dist(this.x, this.y, o.x, o.y) <= m.range) { bestF = f; best = o; }
+    }
+    if (!best) { this.mendCd = 0.8; return false; }
+    this.mend = { target: best, t: 0 };
+    game.fx.text(this.x, this.y - this.radius - 22, 'MENDING', '#a8f08a', 13);
+    game.audio.telegraph('blue');
+    return true;
+  }
+
+  breakMend(game) {
+    this.mend = null;
+    this.mendCd = this.def.mend.cd * 0.6;
+    game.fx.text(this.x, this.y - this.radius - 30, 'CHANT BROKEN', '#e8ffd8', 13);
+  }
+
+  // Chain Ghoul: the hook caught the player. Reel them in.
+  hooked(game, p) {
+    if (this.dead || !this.def.reel || p.dead) return;
+    this.reelT = this.def.reel.time;
+    p.rootT = Math.max(p.rootT, this.def.reel.time);
+    game.fx.text(p.x, p.y - 44, 'HOOKED', '#d8d2c4', 15);
+    game.audio.blip(180, 0.12, 0.12, 'square');
+  }
+
+  // Dragged in, the player stops at arm's length and the follow-up comes.
+  updateReel(dt, game) {
+    const p = game.player;
+    this.reelT -= dt;
+    if (p.dead || !this.canAct() || p.dashT > 0) { this.reelT = 0; p.rootT = 0; return; }
+    const d = U.dist(this.x, this.y, p.x, p.y);
+    if (d <= this.radius + p.radius + ENEMY_RULES.reelGap) {
+      this.reelT = 0; p.rootT = 0;
+      this.nextAtk = this.def.reel.then;
+      return;
+    }
+    const a = U.angle(p.x, p.y, this.x, this.y);
+    const step = Math.min(this.def.reel.speed * dt, d - this.radius - p.radius - ENEMY_RULES.reelGap);
+    moveWithCollision(p, Math.cos(a) * step, Math.sin(a) * step, game.dungeon);
+    p.vx = p.vy = 0;
+  }
+
+  // Whipped up by a Screamer: faster feet and faster blows for a while.
+  frenzy(game, time) {
+    if (this.frenzyT <= 0) {
+      this.speed *= ENEMY_RULES.frenzyMul;
+      this.tempo *= ENEMY_RULES.frenzyMul;
+      game.fx.text(this.x, this.y - this.radius - 22, 'FRENZIED', '#ff5a3c', 12);
+    }
+    this.frenzyT = time;
+    this.aggro = true;
+  }
+
+  // The shriek reaches every other zombie in range.
+  rally(game, r) {
+    game.fx.ring(this.x, this.y, r.radius * 0.5, '#ff5a3c', 40);
+    for (const o of game.enemyHash.query(this.x, this.y, r.radius, this._q)) {
+      if (o === this || o.dead || !o.def.zombie || o.isHeavyweight || o.type === this.type) continue;
+      if (U.dist(this.x, this.y, o.x, o.y) <= r.radius) o.frenzy(game, r.time);
+    }
+  }
+
+  // Sapper: how many of its mines are still in the ground.
+  minesOut(game) {
+    let n = 0;
+    for (const o of game.enemies) if (!o.dead && o.summoner === this && o.def.noLoot) n++;
+    return n;
+  }
+
+  tossMine(game, def, p) {
+    if (this.minesOut(game) >= def.mine.max) return;
+    const a = U.rand(0, Math.PI * 2), r = U.rand(0, ENEMY_RULES.mineSpread);
+    let x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
+    if (game.dungeon.isSolidAt(x, y)) { x = p.x; y = p.y; }
+    const m = game.spawnEnemy(def.mine.type, x, y, this.tier, false);
+    m.summoner = this;
+    m.armT = def.mine.arm;
+    m.dmgScale = this.dmgScale;
+    m.face = 0;
+    game.fx.ring(x, y, 18, '#ffd479', 14);
+    game.audio.blip(420, 0.08, 0.06, 'square');
+  }
+
   die(game) {
     if (this.dead) return;
     this.dead = true;
+    this.burrowed = this.airborne = false;
+    this.mend = null;
+    // A mine that is shot goes off where it lies; it pays nothing.
+    if (this.def.noLoot) {
+      if (this.def.suicide && !this.blown) this.blast(game);
+      return;
+    }
+    // Update 5.0: a Gloom Ooze comes apart into two smaller ones (they
+    // join its room first, so the room is not marked clear under them).
+    if (this.def.split && !this.gen) this.splitApart(game);
+    // An Incinerator's tank goes up a beat after it falls: the marker is the warning.
+    if (this.def.deathBlast) {
+      const b = this.def.deathBlast;
+      game.impacts.push({
+        x: this.x, y: this.y, t: 0, delay: b.delay, radius: b.radius, color: '#ff8a3c',
+        style: null, leaves: 'fire', effect: null, fromX: this.x, fromY: this.y,
+        aoeDamage: b.damage * this.dmgScale, hostile: true, source: this,
+      });
+      game.fx.text(this.x, this.y - this.radius - 22, 'TANK RUPTURED!', '#ffb347', 15);
+    }
     // Companions grow on kills: the one that landed the blow takes it all,
     // the rest share a slice of every kill made near them.
     if (game.companions) {
@@ -2140,6 +2450,29 @@ class Enemy {
     this.updateStatus(dt, game);
     if (this.dead) return;
 
+    // Update 5.0 bestiary timers.
+    this.age += dt;
+    if (this.def.lifespan && this.age > this.def.lifespan) {
+      // An old mine rusts quietly away.
+      this.dead = true;
+      game.fx.spark(this.x, this.y, { count: 6, color: [this.def.color, '#8a8a7a'], speedMax: 60, lifeMax: 0.4 });
+      return;
+    }
+    if (this.armT > 0) this.armT = Math.max(0, this.armT - dt);
+    if (this.frenzyT > 0) {
+      this.frenzyT -= dt;
+      if (this.frenzyT <= 0) {
+        this.frenzyT = 0;
+        this.speed /= ENEMY_RULES.frenzyMul;
+        this.tempo /= ENEMY_RULES.frenzyMul;
+      }
+    }
+    // Only a live burrow or leap keeps it out of reach (a stun or a parry
+    // that clears the attack brings it back up).
+    if (this.burrowed && !(this.atk && this.atk.def.burrow)) this.burrowed = false;
+    if (this.airborne && !(this.atk && this.atk.def.shape === 'leap')) this.airborne = false;
+    if (this.reelT > 0) this.updateReel(dt, game);
+
     const seeP = U.dist(this.x, this.y, p.x, p.y);
     // The dead of Day-ZEE are not quiet about it.
     if (this.def.zombie && this.aggro && seeP < 520 && Math.random() < dt * 0.12) game.audio.groan();
@@ -2205,11 +2538,18 @@ class Enemy {
       if (this.lit) {
         this.fuse -= dt;
         if (this.fuse <= 0) { this.detonate(game); return; }
-      } else if (d < this.radius + p.radius + 6) {
+      } else if (this.armT <= 0 && d < (this.def.suicide.trigger || this.radius + p.radius + 6)) {
         this.lit = true;
         this.fuse = this.def.suicide.fuse;
         game.audio.telegraph('red');
       }
+    }
+
+    // A Grave Chanter at its chant stands still until it is done or broken.
+    if (this.def.mend && this.updateMend(dt, game)) {
+      this.applySeparation(game, (v) => { ax += v.x; ay += v.y; });
+      this.integrate(dt, game, ax, ay);
+      return;
     }
 
     const lost = unseen && !canSee && focus === p;
@@ -2375,10 +2715,23 @@ class Enemy {
     if (this.dizzy > 0 && focus && focus !== game.player) {
       list = list.filter(a => a.shape === 'melee' || a.shape === 'charge' || a.shape === 'nova');
     }
+    // Update 5.0: the next blow of a string (or the rend after a hook)
+    // comes at once, wherever the target is.
+    if (this.nextAtk) {
+      const nx = list.find(a => a.id === this.nextAtk);
+      this.nextAtk = null;
+      if (nx) {
+        this.atk = { def: nx, t: 0, phase: 'wind', angle: ang, fired: false, hit: false, target: focus || game.player };
+        game.audio.telegraph(nx.kind);
+        return;
+      }
+    }
     const ready = list.filter(a =>
+      !a.followUp &&
       (this.atkCds[a.id] || 0) <= 0 &&
       d <= a.range + this.radius &&
-      d >= (a.minRange || 0));
+      d >= (a.minRange || 0) &&
+      !(a.mine && this.minesOut(game) >= a.mine.max));
     if (!ready.length) return;
     // Prefer the unblockable when it is available: it should feel like a
     // punish for standing still, not a coin flip.
@@ -2399,7 +2752,18 @@ class Enemy {
       // Track the player during the wind-up, but sluggishly, so committing
       // to a direction is still a mistake the player can exploit.
       // A locked aim (the cop car) commits to its lane the moment it revs.
-      if (!def.lockAim) {
+      if (def.burrow) {
+        // Update 5.0: the Delve Worm swims under the floor toward its
+        // target, and stops for the last beat so the ring can close.
+        this.burrowed = true;
+        if (a.t < def.wind - def.burrow.settle) {
+          a.angle = U.angle(this.x, this.y, p.x, p.y);
+          if (U.dist(this.x, this.y, p.x, p.y) > p.radius) {
+            ax = Math.cos(a.angle) * def.burrow.speed;
+            ay = Math.sin(a.angle) * def.burrow.speed;
+          }
+        }
+      } else if (!def.lockAim) {
         const want = U.angle(this.x, this.y, p.x, p.y);
         a.angle += U.clamp(U.angleDiff(a.angle, want), -2.2 * dt, 2.2 * dt);
         ax = Math.cos(a.angle) * this.speed * 0.15;
@@ -2407,7 +2771,23 @@ class Enemy {
       }
     } else if (a.t < def.wind + def.active) {
       a.phase = 'active';
+      if (def.burrow) this.burrowed = false;     // it surfaces as the blow lands
       if (!a.fired) { a.fired = true; this.fireAttack(game, a, p); }
+      if (a.leap) {
+        // Update 5.0: in the air from where it stood to the marked spot.
+        const k = U.clamp((a.t - def.wind) / def.active, 0, 1);
+        const L = a.leap;
+        moveWithCollision(this, L.sx + (L.tx - L.sx) * k - this.x, L.sy + (L.ty - L.sy) * k - this.y, game.dungeon);
+        this.vx = this.vy = 0;
+        return { ax: 0, ay: 0 };
+      }
+      if (def.cone) {
+        // Update 5.0: a sustained cone of fire that turns slowly after you.
+        const want = U.angle(this.x, this.y, p.x, p.y);
+        a.angle += U.clamp(U.angleDiff(a.angle, want), -def.cone.track * dt, def.cone.track * dt);
+        a.coneT = (a.coneT || 0) - dt * this.tempo;
+        if (a.coneT <= 0) { a.coneT += def.cone.every; this.coneTick(game, a, def); }
+      }
       if (def.spray) {
         // A stream of shots across the whole active window, tracking you.
         const want = U.angle(this.x, this.y, p.x, p.y);
@@ -2460,19 +2840,71 @@ class Enemy {
         ay = Math.sin(a.angle) * def.lunge;
       }
     } else if (a.t < def.wind + def.active + def.recover) {
+      if (a.phase === 'active' && a.leap) this.land(game);
       a.phase = 'recover';
     } else {
+      if (a.leap && this.airborne) this.land(game);
       this.atkCds[def.id] = def.cd * U.rand(0.85, 1.2);
       this.atk = null;
       if (def.id === 'chain') this.chain = null;   // whiffed or dodged: chain over
+      // A string carries on into its next blow (a parry never gets here).
+      if (def.next) this.nextAtk = def.next;
     }
     return { ax, ay };
+  }
+
+  // Slag Hulk: down from the leap. The marked impact does the damage.
+  land(game) {
+    this.airborne = false;
+    game.fx.spark(this.x, this.y, { count: 16, color: ['#ff8a3c', this.def.dark], speedMax: 220, lifeMax: 0.5 });
+  }
+
+  // One pulse of the Incinerator's flame: whoever is in the cone burns.
+  coneTick(game, a, def) {
+    const c = def.cone;
+    const inCone = (o) => U.dist(this.x, this.y, o.x, o.y) < def.reach + this.radius + o.radius
+      && Math.abs(U.angleDiff(a.angle, U.angle(this.x, this.y, o.x, o.y))) < def.arc / 2;
+    for (let i = 0; i < 3; i++) {
+      game.fx.spark(this.x + Math.cos(a.angle) * this.radius, this.y + Math.sin(a.angle) * this.radius, {
+        count: 6, color: ['#ff8a3c', '#ffd479', '#ff5a3c'], dir: a.angle, spread: def.arc * 0.5,
+        speedMin: 200, speedMax: 420, lifeMax: 0.4, sizeMax: 5,
+      });
+    }
+    const p = game.player;
+    if (!p.dead && inCone(p)) this.landHit(game, p, def);
+    if (!this.atk) return;      // a Tanker's parry staggered it
+    for (const o of game.companions || []) if (o.active && inCone(o)) o.takeHit(def.damage * this.dmgScale, game, { x: this.x, y: this.y, kind: def.kind, source: this });
+    // The floor where it played the flame keeps burning for a moment.
+    a.puddle = (a.puddle || 0) + 1;
+    if (a.puddle % c.puddleEvery === 0) {
+      const r = def.reach * U.rand(0.45, 0.85);
+      const x = this.x + Math.cos(a.angle) * r, y = this.y + Math.sin(a.angle) * r;
+      if (!game.dungeon.isSolidAt(x, y)) {
+        game.zones.push(new Zone('goo', x, y, {
+          radius: c.puddle, life: c.puddleLife, tickEvery: 0.6, damage: 4 * this.dmgScale, power: 1, hostile: true, tint: 'fire',
+        }));
+      }
+    }
+    game.audio.flame();
   }
 
   fireAttack(game, a, p) {
     const def = a.def;
     if (def.sfx && def.shape !== 'spray' && game.audio[def.sfx]) game.audio[def.sfx]();
-    if (def.shape === 'spray') return;              // streamed by updateAttack
+    if (def.shape === 'spray' || def.shape === 'cone') return;   // streamed by updateAttack
+    if (def.shape === 'mine') { this.tossMine(game, def, p); return; }
+    if (def.shape === 'leap') {
+      // Update 5.0: the spot it will come down on is marked now.
+      a.leap = { sx: this.x, sy: this.y, tx: p.x, ty: p.y };
+      this.airborne = true;
+      game.impacts.push({
+        x: p.x, y: p.y, t: 0, delay: def.active / this.tempo, radius: def.impactRadius,
+        color: def.impactColor, style: null, leaves: def.leaves || null, effect: null,
+        fromX: this.x, fromY: this.y, aoeDamage: def.damage * this.dmgScale, hostile: true, source: this,
+      });
+      game.audio.blip(120, 0.2, 0.1, 'sawtooth');
+      return;
+    }
     if (def.shape === 'barrage') { this.fireBarrage(game, def, p); return; }
     if (def.shape === 'beams') { this.fireBeams(game, def, p); return; }
     if (def.shape === 'summon') { this.summonHelp(game, def.summon); return; }
@@ -2494,6 +2926,7 @@ class Enemy {
       game.fx.spark(this.x, this.y, { count: 30, color: [col, '#ffffff'], speedMax: 260, lifeMax: 0.6 });
       game.fx.addShake(this.isHeavyweight ? 9 : 3);
       if (U.dist(this.x, this.y, p.x, p.y) < def.reach + p.radius) this.landHit(game, p, def);
+      if (def.rally) this.rally(game, def.rally);
       if (def.leaves === 'spores') {
         game.zones.push(new Zone('goo', this.x, this.y, {
           radius: 74, life: 4.5, tickEvery: 0.7, damage: 4 * this.dmgScale, power: 1, hostile: true, tint: 'spore',
@@ -2561,7 +2994,7 @@ class Enemy {
       life: 3, radius: shot.radius, color: shot.color,
       homing: shot.homing || 0, owner: 'enemy',
       pierce: !!shot.pierce, leaves: shot.leaves || null,
-      style: shot.style || null,
+      style: shot.style || null, hook: !!shot.hook,
       kind, shooter: this,
     }));
     game.fx.spark(this.x, this.y, { count: 4, color: shot.color, dir: angle, spread: 0.4, speedMax: 110, lifeMax: 0.2 });

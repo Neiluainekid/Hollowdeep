@@ -184,6 +184,38 @@ its own Forgotten Shrine boons.
   survives a save. A Day-ZEE run saved before this keeps its John Space, and
   Grumpy Joe does not come to that one.
 
+### New enemies
+
+Ten more, each with a rule of its own and its tells on the new rig (or, for
+the blobs and the crystal, the soft squash-and-stretch bodies). Blue is still
+parry, red is still dodge.
+
+- **Tripolisis:** the **Delve Worm** swims under the floor — untouchable
+  while it is down — and erupts where its red ring closes; the **Grave
+  Chanter** hangs back and mends the most hurt creature near it (a green
+  tether; hitting the Chanter breaks the chant); the **Gloom Ooze** splits
+  into two smaller oozes when it dies (its two cores give it away); the
+  **Chain Ghoul** throws a hook you have to sidestep — caught, you are
+  reeled in and a parryable **rend** follows.
+- **Sarapolis:** the **Glass Seer** sweeps a beam through you after a
+  dashed warning line; the **Cinder Duelist** fences in strings — thrust,
+  riposte, flèche (blue, blue, red) — and a parried thrust ends the string;
+  the **Slag Hulk** leaps onto a marked spot, cannot be hit in the air, and
+  leaves the floor molten.
+- **Day-ZEE:** the **Sapper** tosses mines that arm, blink and go off when
+  anything comes near (shoot one to set it off safely; three at most); the
+  **Incinerator** holds a cone of fire that turns after you, its fuel tank
+  on its back takes double damage and goes up a beat after it falls; the
+  **Screamer**'s shriek frenzies every other zombie that hears it for 6
+  seconds.
+- They come elite, scale with Hard Mode, carry your modifiers' effects like
+  any enemy, go for companions, fall for the Ninja's smoke and the Bone
+  Brute's taunt, and pay out XP, gold and drops (a Sapper's mines pay
+  nothing). See [The bestiary](#the-bestiary) for each kit.
+- **Saves:** a run saved in 4.x or 5.0 loads as before — the dungeon, its
+  props and its rooms are unchanged; only which enemies wake in a room you
+  have not cleared yet can differ.
+
 ### Tanker
 
 - **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
@@ -557,7 +589,7 @@ both maps in red.
 
 ## The bestiary
 
-Seventeen enemy types in the deep and ten more on the surface, each built
+Twenty-four enemy types in the deep and thirteen more on the surface, each built
 around the parry/dodge read. Enemies in the first dungeon, Tripolisis, have
 20% less health and damage and turn up elite less often than they used to.
 
@@ -580,6 +612,13 @@ around the parry/dodge read. Enemies in the first dungeon, Tripolisis, have
 | **Spore Puffer** | **puff**, an unblockable ring of spores that leaves the floor poisoned |
 | **Chest Mimic** | sits still looking like furniture until you are close. chomp · **gulp** |
 | **Phantom Lancer** | blinks out beside you. jab · **thrust**, long and narrow — step sideways, not back |
+| **Delve Worm** | *Tripolisis.* bite · **erupt** — it swims under the floor toward you (nothing can hit it down there) and bursts up where its ring closes. Move before the ring touches |
+| **Grave Chanter** | *Tripolisis.* hex bolt (parry it back) · **mends** the most hurt creature near it, a green tether while it chants. Hit it and the chant breaks |
+| **Gloom Ooze** | *Tripolisis.* slap · **engulf**. Two cores show through it: kill it and it splits into two smaller oozes |
+| **Chain Ghoul** | *Tripolisis.* claw · **hook**, whirled overhead and thrown. Caught, you are dragged in, and a **rend** follows — that one you can parry |
+| **Glass Seer** | *Sarapolis.* a fan of three shards (parry the middle one) · **refract**, a beam that sweeps through you; the dashed line shows where it starts |
+| **Cinder Duelist** | *Sarapolis.* fences in strings: thrust · riposte · **flèche**, long and narrow. Parry the thrust and the rest of the string never comes |
+| **Slag Hulk** | *Sarapolis.* smash · **leap** — the marker is where it lands, nothing can hit it in the air, and the floor stays molten |
 
 ### Day-ZEE
 
@@ -595,6 +634,9 @@ around the parry/dodge read. Enemies in the first dungeon, Tripolisis, have
 | **Riot Zombie** | takes 70% less from the front, like an Ironclad. bash · **shove** |
 | **Zombie K9** | bite · maul. Faster than you |
 | **Sniper** | **snipe** — the red laser sight is the whole warning. Get off the line |
+| **Sapper** | shovel · **mine**, tossed at your feet. A mine arms, blinks, and goes off a moment after anything steps near it — shoot it to set it off from a distance. Three in the ground at most |
+| **Incinerator** | bash · **torch**, a cone of fire held for over a second that turns after you and leaves the floor burning. The fuel tank on its back takes double damage, and goes up a beat after it falls |
+| **Screamer** | scratch · **shriek** — every other zombie that hears it is **frenzied** (faster feet and blows, a red glow) for 6 seconds. Kill it first |
 
 ### Minibosses
 
