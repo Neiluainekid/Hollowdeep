@@ -733,7 +733,11 @@ class Game {
     p.parryCd = PARRY.cdSuccess;
     p.parryFlash = PARRY.flash;
     p.parries++;
-    p.energy = Math.min(p.maxEnergy, p.energy + PARRY.refund);
+    p.energy = Math.min(p.maxEnergy, p.energy + PARRY.refund + p.parryRefund);
+    if (p.parryHeal > 0) {
+      const healed = p.heal(p.parryHeal);
+      if (healed > 0) this.fx.text(p.x, p.y - 30, `+${Math.round(healed)}`, '#6fbf73', 13);
+    }
     p.iframes = Math.max(p.iframes, 0.16);   // brief grace so packs can't chain you
 
     const a = opts.x !== undefined ? U.angle(p.x, p.y, opts.x, opts.y) : p.aim;
@@ -1269,9 +1273,10 @@ class Game {
     if (this.reviveBody !== body) { this.reviveBody = body; this.reviveHold = 0; }
     this.reviveHold += dt;
     if (this.reviveHold < DOWNED.REVIVE_GRACE) return;
-    body.reviveT = this.reviveHold - DOWNED.REVIVE_GRACE;
+    // Lifeline (a shrine boon) fills the ring faster.
+    body.reviveT = (this.reviveHold - DOWNED.REVIVE_GRACE) * this.player.reviveMul;
     if (body.reviveT >= DOWNED.REVIVE_TIME) {
-      body.revive(this);
+      body.revive(this, DOWNED.REVIVE_HP + this.player.reviveHpBonus);
       this.reviveHold = 0;
       this.reviveBody = null;
       this.hudCache.prompt = null;
@@ -4057,7 +4062,7 @@ class Game {
     if (p.rootT > 0) tags.push([`ROOTED · ${p.rootT.toFixed(1)}s`, '#8fd14a']);
     if (p.prejudgedT > 0) tags.push([`PREJUDGED — +30% DAMAGE · ${p.prejudgedT.toFixed(1)}s`, '#ff6b52']);
     if (p.frostbiteT > 0) tags.push([`FROSTBITE — 24% SLOWER · ${p.frostbiteT.toFixed(1)}s`, FROSTBITE.color]);
-    else if (p.frostStacks === FROSTBITE.castsToTrigger - 1) {
+    else if (p.frostStacks === p.frostbiteCasts - 1) {
       tags.push([`FROSTBITE BUILDING — NEXT BLIZZARD BITES · ${p.frostChainLeft(this).toFixed(1)}s`, FROSTBITE.color]);
     }
     if (p.ward > 0) tags.push(['MIRROR WARD', '#cfe8ff']);

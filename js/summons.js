@@ -238,6 +238,13 @@ class Minion {
 
   expire(game, natural) {
     this.dead = true;
+    // Death Pact (a shrine boon): a falling servant feeds its master.
+    const o = this.owner;
+    if (o && o.minionDeathHeal > 0 && !o.dead) {
+      const healed = o.heal(o.minionDeathHeal);
+      if (o.usesMana) o.mana = Math.min(o.maxMana, o.mana + o.minionDeathMana);
+      if (healed > 0) game.fx.text(o.x, o.y - 32, `+${Math.round(healed)}`, '#7fd6a6', 13);
+    }
     game.fx.spark(this.x, this.y, {
       count: natural ? 10 : 16, color: [this.def.color, this.def.dark],
       speedMax: natural ? 90 : 200, lifeMax: 0.5, sizeMax: 3,

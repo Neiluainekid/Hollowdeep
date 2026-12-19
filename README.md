@@ -347,6 +347,55 @@ miniboss rules, same light-into-HEAVY strings, one thing of its own each:
   mention it. Other classes are unaffected; Space is still just Parry for
   them.
 
+### Forgotten Shrine boons
+
+Twenty more boons only the blue Forgotten Shrines offer — three per class and
+two for anyone — so a shrine now picks from 39. As before, every shrine offers
+at least one, your class's own first, and a class never sees another class's.
+
+- **Anyone (for your companions)**
+  - **Lifeline** — revive a downed companion twice as fast (2 s instead of
+    4 s); they stand up with 60% health instead of 30%.
+  - **Brothers in Arms** — your companions deal 25% more damage and take 20%
+    less.
+- **Melee**
+  - **Twin Fang** — the Double Sword's slice hits 40% harder and locks your
+    dash for 1.5 s instead of 3 s.
+  - **Steel Echo** — every successful parry heals 8 health and gives back 15
+    more stamina.
+  - **Berserker** — +30% damage while you are below half health.
+- **Ranger**
+  - **Cluster Charge** — the hand grenade blast grows from 5×5 to 7×7 tiles.
+  - **Steady Draw** — charged shots and throws take 40% less time to charge
+    and hit 30% harder.
+  - **Scavenger** — every kill gives back 8 ammo.
+- **Tanker** (in Pinball Wizard's place)
+  - **Aftershock** — Heavy Slam's shockwave reaches 35% farther.
+  - **Battering Ram** — Heavy Dash charges 40% longer, and what it hits is
+    stunned for 1.5 s instead of 0.7 s.
+  - **Shield Wall** — while braced, every hit that is not unblockable does 30%
+    less damage too.
+- **Necromancer**
+  - **Everlasting** — your minions have 50% more health and last 40% longer.
+  - **Death Pact** — whenever one of your minions is destroyed or fades, you
+    regain 6 health and 10 mana.
+  - **Marrow Bolt** — Bone Bolt hits 60% harder.
+- **Mage** (Frostbite and the Meteor Shower)
+  - **Winter's Patience** — Frostbite needs 4 Blizzards in a row instead of 3.
+  - **Rime Hide** — Frostbite takes a quarter of your health instead of half,
+    and slows you for 3 s instead of 6 s.
+  - **Meteor Swarm** — the Meteor Shower calls down up to 15 meteors instead
+    of 10.
+- **Ninja** (Blitz and Flash Slash)
+  - **Endless Rush** — Blitz drains 9 stamina a second while you move instead
+    of 15.
+  - **Soft Landing** — a Blitz crash holds back 45% of your stamina instead of
+    90%, for 1 s instead of 2 s.
+  - **Thousand Cuts** — Flash Slash is ready again in 5 seconds instead of 9.
+- Boons that name exact numbers ("instead of …") are offered once per run; the
+  rest can stack like the older shrine boons. Saves keep boons by id, so older
+  saves load unchanged.
+
 ## Update 4.1 — Mobile Improvements and More Adventures
 
 ### Mobile

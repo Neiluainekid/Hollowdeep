@@ -558,6 +558,7 @@ class Companion {
       return 'dodge';
     }
     if (this.guardT > 0) amount *= 1 - this.def.bulwark.guard;
+    amount *= 1 - game.player.companionGuard;   // Brothers in Arms (a shrine boon)
     this.hp -= amount * (1 - U.clamp(this.gearDef, 0, 0.6));
     this.flash = 0.15;
     game.fx.spark(this.x, this.y, {
@@ -633,6 +634,7 @@ class Companion {
     const crit = sure || U.chance(0.06 + this.gearCrit);
     if (this.bossDmg && foe.isHeavyweight) dmg *= 1 + this.bossDmg;
     if (this.execute && foe.hp / foe.maxHp < 0.33) dmg *= 1 + this.execute;
+    dmg *= game.player.companionDmgMul;   // Brothers in Arms (a shrine boon)
     foe.lastHitBy = this;
     const before = foe.hp;
     foe.takeDamage(dmg * (crit ? 1.7 : 1), game, this.x, this.y, knock * this.knockMul, crit);

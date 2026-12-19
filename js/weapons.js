@@ -242,7 +242,7 @@ const CLASSES = {
       game.impacts.push({
         x: tx, y: ty, t: 0, delay: 3, grenade: true,
         fromX: p.x, fromY: p.y,
-        radius: TILE * 2.5,                   // a 5x5-tile blast
+        radius: TILE * 2.5 * p.grenadeRadiusMul,   // a 5x5-tile blast (7x7 with Cluster Charge)
         color: '#ffb347',
         perEnemy: [100, 500],
         powerMul: p.power * (heavy ? p.heavyMul : 1),
@@ -362,9 +362,9 @@ Object.assign(CLASSES, {
     onHeavy(p, game, power) {
       if (p.slotDef.id === 'heavyDash') {
         // A committed shoulder-charge: invulnerable, and it flattens a lane.
-        p.dashT = 0.34;
+        p.dashT = 0.34 * p.ramMul;
         p.dashDir = p.aim;
-        p.iframes = Math.max(p.iframes, 0.4);
+        p.iframes = Math.max(p.iframes, 0.4 * p.ramMul);
         p.dashHit.clear();
         p.dashStrikeDmg = 40 * power * p.power * p.heavyMul;
         game.fx.ring(p.x, p.y, 26, '#8fa8c8', 20);
@@ -373,7 +373,7 @@ Object.assign(CLASSES, {
         return;
       }
       // Heavy Slam: radial shockwave centred on the player.
-      const radius = 148 * p.rangeMul;
+      const radius = 148 * p.rangeMul * p.slamRadiusMul;
       const dmg = 54 * power * p.power * p.heavyMul;
       for (const e of game.enemyHash.query(p.x, p.y, radius, [])) {
         if (e.dead || U.dist(p.x, p.y, e.x, e.y) > radius) continue;
@@ -451,7 +451,7 @@ const ELEMENTS = [
       const foes = game.enemyHash.query(p.x, p.y, 620, [])
         .filter(e => !e.dead && e.targetable && game.dungeon.lineOfSight(p.x, p.y, e.x, e.y))
         .sort((a, b) => U.dist2(p.x, p.y, a.x, a.y) - U.dist2(p.x, p.y, b.x, b.y))
-        .slice(0, 10);
+        .slice(0, 10 + p.meteorBonus);
       const dmg = p.power * p.heavyMul;
       const drop = (x, y, follow, i) => game.impacts.push({
         x, y, t: 0, delay: 0.7 + i * 0.09, radius: 90, color: '#ff8a3c', style: 'meteor', follow,
@@ -613,7 +613,7 @@ Object.assign(CLASSES, {
     onPrimary(p, game) {
       if (!p.spendMana(this.primary.manaCost)) return;
       p.castProjectile(game, p.aim, {
-        damage: this.primary.damage * p.power, speed: this.primary.projSpeed,
+        damage: this.primary.damage * p.power * p.primaryMul, speed: this.primary.projSpeed,
         life: this.primary.projLife, radius: 5, color: '#d8f5e6',
         knock: this.primary.knock * p.knockMul, trailColor: '#7fd6a6',
       });
@@ -1124,6 +1124,117 @@ const PERKS = [
     desc: 'Smoke spreads 40% wider and the bomb is ready 3 seconds sooner.',
     apply(p) { p.smokeMul = (p.smokeMul || 1) + 0.4; p.smokeCdCut = (p.smokeCdCut || 0) + 3; },
   },
+
+  /* ---------------- Update 5.0: twenty more Forgotten Shrine boons ----------------
+     Three per class and two for anyone (both for your companions). Each
+     writes into the player's modifier block (entities.js); the "instead of"
+     ones are unique, so the numbers they name stay true. */
+  {
+    id: 'lifeline', name: 'Lifeline', icon: '✚', shrine: true,
+    desc: 'Revive a downed companion twice as fast (2s instead of 4s); they stand up with 60% health instead of 30%.',
+    apply(p) { p.reviveMul *= 2; p.reviveHpBonus += 0.3; },
+  },
+  {
+    id: 'brothersInArms', name: 'Brothers in Arms', icon: '⚑', shrine: true,
+    desc: 'Your companions deal 25% more damage and take 20% less.',
+    apply(p) { p.companionDmgMul += 0.25; p.companionGuard = 1 - (1 - p.companionGuard) * 0.8; },
+  },
+  // --- melee ---
+  {
+    id: 'twinFang', name: 'Twin Fang', icon: '⚚', only: 'melee', shrine: true,
+    desc: "The Double Sword's slice hits 40% harder and locks your dash for 1.5s instead of 3s.",
+    apply(p) { p.sliceMul += 0.4; p.sliceLockCut += 1.5; },
+  },
+  {
+    id: 'steelEcho', name: 'Steel Echo', icon: '✧', only: 'melee', shrine: true,
+    desc: 'Every successful parry heals 8 health and gives back 15 more stamina.',
+    apply(p) { p.parryHeal += 8; p.parryRefund += 15; },
+  },
+  {
+    id: 'berserker', name: 'Berserker', icon: '🩸', only: 'melee', shrine: true,
+    desc: '+30% damage while you are below half health.',
+    apply(p) { p.lowHpDmg += 0.3; },
+  },
+  // --- ranger ---
+  {
+    id: 'clusterCharge', name: 'Cluster Charge', icon: '✺', only: 'ranger', shrine: true,
+    desc: 'The hand grenade blast grows from 5×5 to 7×7 tiles.',
+    apply(p) { p.grenadeRadiusMul = 1.4; },
+  },
+  {
+    id: 'steadyDraw', name: 'Steady Draw', icon: '➶', only: 'ranger', shrine: true,
+    desc: 'Charged shots and throws take 40% less time to charge and hit 30% harder.',
+    apply(p) { p.chargeMul *= 0.6; p.heavyMul += 0.3; },
+  },
+  {
+    id: 'scavenger', name: 'Scavenger', icon: '◆', only: 'ranger', shrine: true,
+    desc: 'Every kill gives back 8 ammo.',
+    apply(p) { p.energyOnKill += 8; },
+  },
+  // --- tanker (Pinball Wizard's place) ---
+  {
+    id: 'aftershock', name: 'Aftershock', icon: '⊙', only: 'tanker', shrine: true,
+    desc: "Heavy Slam's shockwave reaches 35% farther.",
+    apply(p) { p.slamRadiusMul += 0.35; },
+  },
+  {
+    id: 'batteringRam', name: 'Battering Ram', icon: '➤', only: 'tanker', shrine: true,
+    desc: 'Heavy Dash charges 40% longer, and what it hits is stunned for 1.5s instead of 0.7s.',
+    apply(p) { p.ramMul = 1.4; p.ramStun = 0.8; },
+  },
+  {
+    id: 'shieldWall', name: 'Shield Wall', icon: '⛨', only: 'tanker', shrine: true,
+    desc: 'While braced, every hit that is not unblockable does 30% less damage too.',
+    apply(p) { p.braceGuard = 1 - (1 - p.braceGuard) * 0.7; },
+  },
+  // --- necromancer ---
+  {
+    id: 'everlasting', name: 'Everlasting', icon: '⌛', only: 'necromancer', shrine: true,
+    desc: 'Your minions have 50% more health and last 40% longer.',
+    apply(p) { p.minionHpMul += 0.5; p.minionLifeMul += 0.4; },
+  },
+  {
+    id: 'deathPact', name: 'Death Pact', icon: '☥', only: 'necromancer', shrine: true,
+    desc: 'Whenever one of your minions is destroyed or fades, you regain 6 health and 10 mana.',
+    apply(p) { p.minionDeathHeal += 6; p.minionDeathMana += 10; },
+  },
+  {
+    id: 'marrowBolt', name: 'Marrow Bolt', icon: '➹', only: 'necromancer', shrine: true,
+    desc: 'Bone Bolt hits 60% harder.',
+    apply(p) { p.primaryMul += 0.6; },
+  },
+  // --- mage (Frostbite) ---
+  {
+    id: 'wintersPatience', name: "Winter's Patience", icon: '❅', only: 'mage', shrine: true,
+    desc: 'Frostbite needs 4 Blizzards in a row instead of 3.',
+    apply(p) { p.frostbiteExtra = 1; },
+  },
+  {
+    id: 'rimeHide', name: 'Rime Hide', icon: '❆', only: 'mage', shrine: true,
+    desc: 'Frostbite takes a quarter of your health instead of half, and slows you for 3s instead of 6s.',
+    apply(p) { p.frostbiteMul = 0.5; },
+  },
+  {
+    id: 'meteorSwarm', name: 'Meteor Swarm', icon: '☄', only: 'mage', shrine: true,
+    desc: 'Meteor Shower calls down up to 15 meteors instead of 10.',
+    apply(p) { p.meteorBonus = 5; },
+  },
+  // --- ninja (Blitz) ---
+  {
+    id: 'endlessRush', name: 'Endless Rush', icon: '≫', only: 'ninja', shrine: true,
+    desc: 'Blitz drains 9 stamina a second while you move instead of 15.',
+    apply(p) { p.blitzDrainMul = 0.6; },
+  },
+  {
+    id: 'softLanding', name: 'Soft Landing', icon: '◡', only: 'ninja', shrine: true,
+    desc: 'A Blitz crash holds back 45% of your stamina instead of 90%, for 1s instead of 2s.',
+    apply(p) { p.blitzCrashMul = 0.5; },
+  },
+  {
+    id: 'thousandCuts', name: 'Thousand Cuts', icon: '✕', only: 'ninja', shrine: true,
+    desc: 'Flash Slash is ready again in 5 seconds instead of 9.',
+    apply(p) { p.flashCdCut = 4; },
+  },
 ];
 
 function rollPerks(classId, taken, count = 3, source = 'level') {
@@ -1134,6 +1245,10 @@ function rollPerks(classId, taken, count = 3, source = 'level') {
     'whirlwind', 'ricochet', 'sniper', 'twinshot', 'momentum',
     'grimResolve', 'boneHarvest', 'elementalist',
     'demolitions', 'legion', 'shadowVeil', 'venomFists',
+    // Update 5.0 shrine boons that name exact numbers ("instead of ...").
+    'lifeline', 'twinFang', 'clusterCharge', 'batteringRam',
+    'wintersPatience', 'rimeHide', 'meteorSwarm',
+    'endlessRush', 'softLanding', 'thousandCuts',
   ]);
   const avail = pool.filter(p => !(unique.has(p.id) && taken.includes(p.id)));
   if (source !== 'shrine') return U.shuffle(avail).slice(0, count);

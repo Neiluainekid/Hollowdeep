@@ -66,6 +66,12 @@ const FROSTBITE = {
   color: '#9fdcff',
 };
 
+/* Seconds of stun a shield or blade dash leaves on what it runs through,
+   and how long the Double Sword's slice locks your dash. Shrine boons add
+   to / take from these on the player (ramStun, sliceLockCut). */
+const HEAVY_DASH_STUN = 0.7;
+const SLICE_DASH_LOCK = 3;
+
 /* Update 5.0: the Ninja's Blitz afterimages (the rules live on the class's
    `blitz` block in weapons.js; these are only how the trail looks). */
 const BLITZ_GHOST = {
@@ -198,6 +204,36 @@ class Player {
     this.blitzGhosts = [];               // rainbow afterimages while blitzing
     this._ghostT = 0;
 
+    /* ---- Update 5.0: Forgotten Shrine boons ----
+       Generic knobs the shrine boons in weapons.js write into. */
+    this.lowHpDmg = 0;                   // extra damage while below half health
+    this.parryHeal = 0;                  // health back on a successful parry
+    this.parryRefund = 0;                // extra energy back on a successful parry
+    this.sliceMul = 1;                   // Double Sword slice damage
+    this.sliceLockCut = 0;               // seconds off the slice's dash lock
+    this.energyOnKill = 0;               // ammo / stamina back per kill
+    this.chargeMul = 1;                  // heavy charge time
+    this.grenadeRadiusMul = 1;
+    this.slamRadiusMul = 1;              // Tanker: Heavy Slam reach
+    this.ramMul = 1;                     // Tanker: Heavy Dash duration
+    this.ramStun = 0;                    // Tanker: extra stun on Heavy Dash hits
+    this.braceGuard = 0;                 // Tanker: less from non-red hits while braced
+    this.minionHpMul = 1;
+    this.minionLifeMul = 1;
+    this.minionDeathHeal = 0;            // health back when one of your minions falls
+    this.minionDeathMana = 0;
+    this.primaryMul = 1;                 // the class primary's own damage (Bone Bolt)
+    this.frostbiteExtra = 0;             // more Blizzards before Frostbite bites
+    this.frostbiteMul = 1;               // Frostbite's health loss and duration
+    this.meteorBonus = 0;                // extra meteors in a Meteor Shower
+    this.blitzDrainMul = 1;
+    this.blitzCrashMul = 1;              // Blitz crash: share held back and how long
+    this.flashCdCut = 0;                 // seconds off Flash Slash's cooldown
+    this.reviveMul = 1;                  // companion revive speed
+    this.reviveHpBonus = 0;              // extra share of health a revived companion gets
+    this.companionDmgMul = 1;
+    this.companionGuard = 0;             // companions take this much less damage
+
     this._q = [];   // reusable scratch buffer for spatial queries
   }
 
@@ -223,23 +259,27 @@ class Player {
   // Blizzards cast in a row build frost on the Mage. The second warns, the
   // third bites: half the current health (never below 1) and a 6s slow.
   // A pause of `window` seconds or more starts the chain over.
+  // Blizzards in a row before Frostbite bites (a shrine boon can add one).
+  get frostbiteCasts() { return FROSTBITE.castsToTrigger + this.frostbiteExtra; }
+
   frostbiteBuild(game) {
     const gap = game.time - this.frostLastT;
     this.frostStacks = gap >= 0 && gap < FROSTBITE.window ? this.frostStacks + 1 : 1;
     this.frostLastT = game.time;
-    if (this.frostStacks >= FROSTBITE.castsToTrigger) {
+    if (this.frostStacks >= this.frostbiteCasts) {
       this.frostStacks = 0;
       this.frostLastT = -Infinity;
-      const loss = Math.min(Math.floor(this.hp * FROSTBITE.hpFrac), Math.max(0, Math.ceil(this.hp) - 1));
+      const frac = FROSTBITE.hpFrac * this.frostbiteMul;
+      const loss = Math.min(Math.floor(this.hp * frac), Math.max(0, Math.ceil(this.hp) - 1));
       this.hp -= loss;
-      this.frostbiteT = FROSTBITE.secs;
+      this.frostbiteT = FROSTBITE.secs * this.frostbiteMul;
       this.hurtFlash = 0.35;
       game.fx.ring(this.x, this.y, 46, FROSTBITE.color, 26);
       game.fx.addFlash(FROSTBITE.color, 0.25);
       game.fx.text(this.x, this.y - 72, 'FROSTBITE', FROSTBITE.color, 22);
       if (loss > 0) game.fx.text(this.x, this.y - 30, `-${loss}`, '#ff8a7a', 16);
       game.audio.frostbite();
-    } else if (this.frostStacks === FROSTBITE.castsToTrigger - 1) {
+    } else if (this.frostStacks === this.frostbiteCasts - 1) {
       game.fx.text(this.x, this.y - 72, 'FROSTBITE BUILDING', FROSTBITE.color, 15);
     }
   }
@@ -375,9 +415,9 @@ class Player {
     const b = this.blitzDef;
     if (!this.blitz) return;
     this.blitz = false;
-    const amount = this.energy * b.crashFrac;
+    const amount = this.energy * b.crashFrac * this.blitzCrashMul;
     this.energy -= amount;
-    this.blitzCrash = { amount, t: b.crashSecs };
+    this.blitzCrash = { amount, t: b.crashSecs * this.blitzCrashMul };
     game.fx.text(this.x, this.y - 44, 'BLITZ CRASH', '#ffb070', 16);
     game.audio.blitzOff();
   }
@@ -396,7 +436,7 @@ class Player {
     while (this.blitzGhosts.length && this.blitzGhosts[0].t <= 0) this.blitzGhosts.shift();
     if (!this.blitz) return;
     if (moving) {
-      this.energy = Math.max(0, this.energy - b.drainPerSec * dt);
+      this.energy = Math.max(0, this.energy - b.drainPerSec * this.blitzDrainMul * dt);
       this._ghostT -= dt;
       if (this._ghostT <= 0) {
         this._ghostT = BLITZ_GHOST.every;
@@ -465,7 +505,7 @@ class Player {
       game.fx.text(this.x, this.y - 30, 'nothing to cut', '#8fa0b8', 12);
       return;
     }
-    this.minionCds.flash = fs.cooldown;
+    this.minionCds.flash = Math.max(1, fs.cooldown - this.flashCdCut);
     this.iframes = Math.max(this.iframes, 0.5);
     let px = this.x, py = this.y;
     for (const e of near) {
@@ -531,7 +571,7 @@ class Player {
      (the Mage's ice barrage). These fall back to the class's. */
   get heavyChargeTime() {
     const s = this.slotDef;
-    return s && s.chargeTime ? s.chargeTime : this.cls.heavy.chargeTime;
+    return (s && s.chargeTime ? s.chargeTime : this.cls.heavy.chargeTime) * this.chargeMul;
   }
   get heavyCdKey() {
     const s = this.slotDef;
@@ -621,6 +661,9 @@ class Player {
     this.minionCds[def.id] = def.cooldown * this.summonCdMul;
     const a = this.aim + U.rand(-0.5, 0.5);
     const m = new Minion(def.id, this.x + Math.cos(a) * 34, this.y + Math.sin(a) * 34, this);
+    m.maxHp *= this.minionHpMul;
+    m.hp = m.maxHp;
+    m.life *= this.minionLifeMul;
     game.minions.push(m);
     game.fx.ring(m.x, m.y, 24, def.color, 18);
     game.fx.spark(m.x, m.y, {
@@ -665,6 +708,9 @@ class Player {
       kind = 'blue';
       amount *= (1 - (this.cls.blockDR || 0));
       game.fx.text(this.x, this.y - 52, 'BLOCKED', '#8fd4ff', 13);
+    } else if (this.isBlocking() && this.braceGuard > 0) {
+      // Shield Wall (a shrine boon): the raised shield softens the rest too.
+      amount *= 1 - this.braceGuard;
     }
 
     /* Update 3.0: against a boss (and John Space's trial) only HEAVY attacks
@@ -776,7 +822,8 @@ class Player {
   get tier() { return Seq.get(this.cls.tiers, Seq.clampTo(this.cls.tiers, this.weaponTier)); }
   get weaponName() { return this.tier.weapon; }
   get power() {
-    return this.dmgMul * (1 + (this.weaponLevel - 1) * 0.16) * this.tier.dmgMul * (1 + this.equipDmg);
+    const desperate = this.hp < this.maxHp * 0.5 ? 1 + this.lowHpDmg : 1;   // Berserker
+    return this.dmgMul * (1 + (this.weaponLevel - 1) * 0.16) * this.tier.dmgMul * (1 + this.equipDmg) * desperate;
   }
   get cooldownScale() { return this.cdMul * this.tier.cdMul; }
 
@@ -1054,7 +1101,7 @@ class Player {
       if (U.dist(this.x, this.y, e.x, e.y) > this.radius + e.radius + 6) continue;
       this.dashHit.add(e);
       e.takeDamage(dmg, game, this.x, this.y, shield > 0 ? 720 : 420, false, 'player');
-      e.stun = Math.max(e.stun, shield > 0 ? 0.7 : 0.4);
+      e.stun = Math.max(e.stun, shield > 0 ? HEAVY_DASH_STUN + this.ramStun : 0.4);
       if (shield > 0) { game.impactFreeze(0.05); game.fx.addShake(8); }
       else game.fx.addShake(4);
     }
@@ -1093,8 +1140,8 @@ class Player {
     this.dashDir = this.aim;
     this.iframes = Math.max(this.iframes, 0.32);
     this.dashHit.clear();
-    this.dashStrikeDmg = 58 * power * this.power * this.heavyMul;
-    this.dashLockT = 3;
+    this.dashStrikeDmg = 58 * power * this.power * this.heavyMul * this.sliceMul;
+    this.dashLockT = Math.max(0, SLICE_DASH_LOCK - this.sliceLockCut);
     game.fx.ring(this.x, this.y, 26, '#ffe6b0', 20);
     game.fx.addShake(7);
   }
@@ -1131,6 +1178,9 @@ class Player {
     }
     if (this.manaOnKill > 0 && this.usesMana) {
       this.mana = Math.min(this.maxMana, this.mana + this.manaOnKill);
+    }
+    if (this.energyOnKill > 0) {
+      this.energy = Math.min(this.maxEnergy, this.energy + this.energyOnKill);
     }
     void enemy;
   }
@@ -1211,6 +1261,7 @@ class Projectile {
         const crit = U.chance(0.1 + game.player.critBonus);
         if (crit) dmg *= 1.7;
         if (this.creditTo) e.lastHitBy = this.creditTo;   // companion shots
+        if (this.creditTo && !this.fromPlayer) dmg *= game.player.companionDmgMul;
         const hpBefore = e.hp;
         e.takeDamage(dmg, game, this.x, this.y, this.knock, crit, this.fromPlayer ? 'player' : null);
         // Update 5.0: a companion's shot carries its modifier.
