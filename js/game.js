@@ -72,6 +72,9 @@ class Game {
     this.hard = false;            // hard mode: chosen on the title screen
     this.activeMiniboss = null;   // the nearest awake miniboss, for its bar
     this.heartT = 0;              // low-health heartbeat
+    // Update 5.0: Endless mode (js/endless.js). `endless` is its run state.
+    this.mode = GAME_MODE.STORY;
+    this.endless = null;
 
     this.bindEvents();
     this.resize();
@@ -131,8 +134,10 @@ class Game {
         return;
       }
       // Menus first: they own the keyboard while they are open.
-      if (this.state === 'inventory' || this.state === 'shop') {
-        if (e.code === 'Escape' || (e.code === 'KeyI' && this.state === 'inventory')
+      if (this.state === 'inventory' || this.state === 'shop' || this.state === 'recruit') {
+        if (this.state === 'recruit') {
+          if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'KeyE') this.closeRecruit();
+        } else if (e.code === 'Escape' || (e.code === 'KeyI' && this.state === 'inventory')
           || (e.code === 'KeyE' && this.state === 'shop')) this.closeMenus();
         else if (this.state === 'inventory' && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
           this.cycleInventory(e.code === 'ArrowRight' ? 1 : -1);
@@ -216,6 +221,8 @@ class Game {
     document.getElementById('musicBtn').onclick = () => this.toggleMusic();
     // Update 5.0: the boss openings' SKIP button (top left, mouse and touch).
     document.getElementById('skipBtn').onclick = () => this.skipCinematic();
+    // Update 5.0: Endless mode's companion shop.
+    document.getElementById('recruitGo').onclick = () => this.closeRecruit();
   }
 
   /* Space, or the PARRY button: every tap parries at once. Update 5.0: as
@@ -269,19 +276,11 @@ class Game {
 
   start(classId, seedText, slot = Save.SLOT_FIRST, hard = false) {
     this.audio.resume();
+    this.mode = GAME_MODE.STORY;
+    this.endless = null;
     this.hard = !!hard;
     this.saveSlot = Save.validSlot(slot) ? slot : Save.SLOT_FIRST;
-    const base = seedText && seedText.trim()
-      ? U.hashSeed(seedText.trim())
-      : (Math.random() * 0xffffffff) >>> 0;
-    this.seedText = seedText && seedText.trim() ? seedText.trim() : String(base);
-    this.baseSeed = base;
-    this.mapSeeds = MAPS.map(m => (base ^ m.seedSalt) >>> 0);
-    this.runStart = performance.now();
-    this.time = 0;
-    this.player = null;
-    this.pendingClassId = classId;
-    this.seenIntros = new Set();
+    this.seedRun(seedText, classId);
 
     Save.clearRun(this.saveSlot);
     Save.updateMeta(m => {
@@ -293,6 +292,43 @@ class Game {
     this.toast(`${this.player.weaponName} — ${this.player.cls.className}. ${this.player.cls.blurb}`
       + (this.hard ? ' HARD MODE: good luck.' : ''), 4.5);
   }
+
+  // The seed, the clock and the class of a run that is about to begin.
+  seedRun(seedText, classId) {
+    const base = seedText && seedText.trim()
+      ? U.hashSeed(seedText.trim())
+      : (Math.random() * 0xffffffff) >>> 0;
+    this.seedText = seedText && seedText.trim() ? seedText.trim() : String(base);
+    this.baseSeed = base;
+    this.mapSeeds = MAPS.map(m => (base ^ m.seedSalt) >>> 0);
+    this.runStart = performance.now();
+    this.time = 0;
+    this.player = null;
+    this.pendingClassId = classId;
+    this.seenIntros = new Set();
+  }
+
+  /* Update 5.0: an Endless run. No save slot, no hard mode, no dungeon:
+     the arena, and the first wave a few seconds away. */
+  startEndless(classId, seedText) {
+    this.audio.resume();
+    this.mode = GAME_MODE.ENDLESS;
+    this.hard = false;
+    this.seedRun(seedText, classId);
+    this.endless = {
+      wave: 0,                  // the wave being fought (0 before the first)
+      phase: 'break',           // fight | cleared | upgrade | shop | break
+      t: ENDLESS.FIRST_BREATHER,
+      queue: [],                // regulars still to arrive this wave
+      spawnT: 0,
+      total: 0,                 // enemies in this wave, the big one included
+      recruited: 0,             // companions bought this run
+    };
+    this.loadMap(Endless.stageFor(ENDLESS.FIRST_WAVE), { fresh: true, endless: true, silent: true });
+    this.toast(`ENDLESS — ${this.player.weaponName}, ${this.player.cls.className}. The first wave is coming.`, 4.5);
+  }
+
+  get isEndless() { return this.mode === GAME_MODE.ENDLESS; }
 
   loadMap(number, opts = {}) {
     this.mapNumber = Seq.clampTo(MAPS, number);
@@ -327,8 +363,10 @@ class Game {
     this.speech = null;
     this.fx.clear();
     // A save from before Update 5.0 is rebuilt with every cage it had.
-    this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def,
-      { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn, minibossPool: opts.minibossPool });
+    this.dungeon = opts.endless
+      ? new EndlessArena((this.baseSeed ^ ENDLESS.SEED_SALT) >>> 0, def)
+      : new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def,
+        { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn, minibossPool: opts.minibossPool });
     this.exploreCanvas = null;    // rebuilt lazily at the new map's size
 
     if (opts.fresh) {
@@ -368,7 +406,7 @@ class Game {
     this.hudCache = {};
     this.state = 'playing';
 
-    for (const id of ['title', 'levelup', 'pause', 'mapscreen', 'endscreen', 'inventory', 'shop']) {
+    for (const id of ['title', 'levelup', 'pause', 'mapscreen', 'endscreen', 'inventory', 'shop', 'recruit']) {
       document.getElementById(id).classList.add('hidden');
     }
     document.getElementById('hud').classList.remove('hidden');
@@ -441,12 +479,15 @@ class Game {
   }
 
   saveNow() {
-    if (this.state === 'end' || !this.player || this.player.dead) return;
+    // Endless keeps no mid-run save (only its best wave, in the meta record).
+    if (this.isEndless || this.state === 'end' || !this.player || this.player.dead) return;
     Save.writeRun(this.saveSlot, this.captureSave());
   }
 
   resume(data, slot = Save.SLOT_FIRST) {
     this.audio.resume();
+    this.mode = GAME_MODE.STORY;     // only story runs are ever saved
+    this.endless = null;
     this.saveSlot = Save.validSlot(slot) ? slot : Save.SLOT_FIRST;
     this.seedText = data.seedText;
     this.baseSeed = data.baseSeed >>> 0;
@@ -823,6 +864,15 @@ class Game {
       if (!m.bossesFelled.includes(type)) m.bossesFelled.push(type);
     });
 
+    // Endless: a boss is just the wave's big one. No gate, no descent.
+    if (this.isEndless) {
+      this.boss = null;
+      this.bossActive = false;
+      this.companionSay('victory');
+      if (fallen) this.toast(`${fallen.titleName || fallen.def.name} falls.`, 4);
+      return;
+    }
+
     /* Sarapolis has a second act: when the gate boss falls, the final boss
        steps out of the wreckage with its own intro. The room stays sealed. */
     const plan = this.bossPlan || this.bossPlanFor(def);
@@ -864,6 +914,7 @@ class Game {
   }
 
   endRun(won) {
+    if (this.isEndless) { this.endEndless(); return; }
     this.state = 'end';
     const p = this.player;
     const mins = Math.floor(this.time / 60), secs = Math.floor(this.time % 60);
@@ -905,7 +956,7 @@ class Game {
       const p = this.player;
       document.getElementById('pauseStats').innerHTML = [
         ['Class', `${p.cls.className} — ${p.weaponName}`],
-        ['Difficulty', this.hard ? 'HARD' : 'Normal'],
+        ...(this.isEndless ? [['Mode', `Endless — wave ${this.endless.wave}`]] : [['Difficulty', this.hard ? 'HARD' : 'Normal']]),
         ['Level', `${p.level}`],
         ['Health', `${Math.ceil(p.hp)} / ${p.maxHp}`],
         ['Damage', `${Math.round(p.power * 100)}%`],
@@ -914,7 +965,8 @@ class Game {
         ['Gold', `${p.gold}`],
         ['Boons', p.perksTaken.length ? p.perksTaken.map(id => PERKS.find(x => x.id === id).name).join(', ') : '—'],
         ['Seed', this.seedText],
-      ].map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('');
+      ].filter(([k]) => !(this.isEndless && k === 'Seed'))
+        .map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('');
       document.getElementById('musicBtn').textContent = `Music: ${this.audio.music.on ? 'On' : 'Off'}`;
       document.getElementById('pause').classList.remove('hidden');
     } else if (this.state === 'paused') {
@@ -941,18 +993,24 @@ class Game {
     this.audio.levelUp();
   }
 
+  /* `source`: 'level', 'shrine' (a Forgotten Shrine), or — Update 5.0 —
+     'wave', Endless mode's pick after a wave (plain boons, then shrine
+     boons mixed in from ENDLESS.BOONS_FROM_WAVE). */
   openPerkChoice(source = 'level') {
     this.perkSource = source;
     this.state = 'levelup';
     const p = this.player;
+    const wave = source === 'wave' ? this.endless.wave : 0;
     document.getElementById('luTitle').textContent =
-      source === 'shrine' ? 'Forgotten Shrine' : `Level ${p.level}`;
+      source === 'shrine' ? 'Forgotten Shrine' : source === 'wave' ? `Wave ${wave} cleared` : `Level ${p.level}`;
     document.querySelector('#levelup .sub').textContent =
-      source === 'shrine' ? 'The stone offers a gift.' : 'Choose a boon.';
+      source === 'shrine' ? 'The stone offers a gift.' : source === 'wave' ? 'Choose an upgrade.' : 'Choose a boon.';
 
     const list = document.getElementById('perkList');
     list.innerHTML = '';
-    for (const perk of rollPerks(p.classId, p.perksTaken, 3, source)) {
+    const roll = source === 'wave' ? Endless.perkSource(wave) : source;
+    const count = source === 'wave' ? ENDLESS.PERK_CHOICES : 3;
+    for (const perk of rollPerks(p.classId, p.perksTaken, count, roll)) {
       const btn = document.createElement('button');
       btn.className = 'perk' + (perk.shrine ? ' shrine-perk' : '');
       btn.innerHTML = `<div class="icon">${perk.icon}</div><h3>${perk.name}</h3><p>${perk.desc}</p>`;
@@ -970,6 +1028,314 @@ class Game {
     this.fx.ring(this.player.x, this.player.y, 34, this.player.cls.color, 22);
     this.audio.blip(1200, 0.18, 0.1, 'triangle');
     this.toast(`${perk.name} — ${perk.desc}`, 3.2);
+    // Endless: after the wave's upgrade, the companion shop.
+    if (this.perkSource === 'wave') this.openRecruit();
+  }
+
+  /* ---------------- Update 5.0: Endless mode ----------------
+     The rules are in js/endless.js; this runs them. One wave at a time:
+
+       break     counting down to the next wave (the fountain is full again)
+       fight     the wave arrives in groups; it is over when nothing is left
+       cleared   a beat after the last kill, the coins on the floor fly to you
+       upgrade   the perk screen, three choices
+       shop      the companion shop, until you leave it — then a break */
+
+  updateEndless(dt) {
+    const run = this.endless;
+    if (this.player.dead) return;   // the run is ending; nothing more arrives
+    if (run.phase === 'break') {
+      run.t -= dt;
+      if (run.t <= 0) this.startWave(run.wave + 1);
+    } else if (run.phase === 'fight') {
+      run.spawnT -= dt;
+      if (run.queue.length && run.spawnT <= 0) this.spawnWaveGroup();
+      if (!run.queue.length && !this.pendingFinal && this.endlessRemaining() === 0) this.waveCleared();
+    } else if (run.phase === 'cleared') {
+      run.t -= dt;
+      if (run.t <= 0 && this.state === 'playing') {
+        run.phase = 'upgrade';
+        this.openPerkChoice('wave');
+      }
+    }
+  }
+
+  // Hostiles still standing (a mine on the floor does not hold a wave open).
+  endlessRemaining() {
+    let n = 0;
+    for (const e of this.enemies) if (!e.dead && !e.neutral && e.def.ai !== 'static') n++;
+    return n;
+  }
+
+  startWave(wave) {
+    const run = this.endless;
+    const plan = Endless.planWave(wave);
+    run.wave = wave;
+    run.phase = 'fight';
+    run.queue = plan.regulars.slice();
+    run.threat = plan.threat;
+    run.spawnT = 0;
+    run.total = plan.regulars.length + (plan.boss || plan.miniboss ? 1 : 0);
+    // A new stage every ENDLESS.STAGE_WAVES waves: the arena changes its look.
+    if (plan.stage !== this.mapNumber) this.changeEndlessStage(plan.stage);
+    const fountain = this.dungeon.fountain;
+    if (fountain) fountain.used = true;   // dry while the wave is on
+
+    if (plan.boss) this.spawnWaveBoss(plan.boss, plan.threat);
+    else if (plan.miniboss) this.spawnWaveMiniboss(plan.miniboss, plan.threat);
+    this.hudCache.prompt = null;
+    this.fx.addFlash('#c8452f', 0.25);
+    this.audio.blip(90, 0.5, 0.16, 'sawtooth');
+    if (!plan.boss && !plan.miniboss) {
+      this.toast(`WAVE ${wave} — ${plan.regulars.length} enemies.`, 2.6);
+    }
+  }
+
+  // A spot on open floor in the arena, a fair distance from you.
+  waveSpot(bodyR) {
+    const a = this.dungeon.arena, p = this.player;
+    for (let i = 0; i < 30; i++) {
+      const x = (a.x + 2 + U.rand(0, a.w - 4)) * TILE, y = (a.y + 2 + U.rand(0, a.h - 4)) * TILE;
+      const d = U.dist(x, y, p.x, p.y);
+      if (d < ENDLESS.SPAWN_NEAR || d > ENDLESS.SPAWN_FAR) continue;
+      if (bodyFits(this.dungeon, x, y, bodyR)) return { x, y };
+    }
+    return this.safeSpawnNear(p.x, p.y, ENDLESS.SPAWN_NEAR, U.rand(0, Math.PI * 2), bodyR);
+  }
+
+  spawnWaveGroup() {
+    const run = this.endless;
+    for (const s of run.queue.splice(0, ENDLESS.SPAWN_BATCH)) {
+      const def = ENEMY_TYPES[s.type];
+      const spot = this.waveSpot(def.radius * (s.elite ? 1.25 : 1) + 2);
+      const e = this.spawnEnemy(s.type, spot.x, spot.y, run.threat, s.elite);
+      e.aggro = true;
+      this.fx.ring(spot.x, spot.y, 30, '#c8452f', 14);
+    }
+    run.spawnT = ENDLESS.SPAWN_GAP;
+  }
+
+  spawnWaveMiniboss(mb, threat) {
+    const def = ENEMY_TYPES[mb.type];
+    const spot = this.waveSpot(def.radius + 2);
+    const e = this.spawnEnemy(mb.type, spot.x, spot.y, threat, false);
+    e.maxHp = e.hp = mb.hp;
+    e.aggro = true;
+    // Its opening (the full one the first time this run meets the type).
+    this.startCinematic(e);
+  }
+
+  spawnWaveBoss(b, threat) {
+    const def = ENEMY_TYPES[b.type];
+    const spot = this.waveSpot(def.radius + 2);
+    this.bossActive = true;
+    this.boss = this.spawnEnemy(b.type, spot.x, spot.y, threat, false);
+    this.boss.maxHp = this.boss.hp = b.hp;
+    this.boss.aggro = true;
+    if (this.boss.def.onSpawn) this.boss.def.onSpawn(this.boss, this);
+    this.startCinematic(this.boss);
+  }
+
+  waveCleared() {
+    const run = this.endless;
+    run.phase = 'cleared';
+    run.t = ENDLESS.CLEAR_PAUSE;
+    // Every coin left on the floor is yours: the shop is next.
+    for (const pk of this.pickups) {
+      if (pk.type !== 'gold' || pk.dead) continue;
+      this.collect(pk);
+      pk.dead = true;
+    }
+    const fountain = this.dungeon.fountain;
+    if (fountain) fountain.used = false;    // one drink per break
+    this.hudCache.prompt = null;
+    this.fx.addFlash('#ffd479', 0.3);
+    this.audio.levelUp();
+    this.toast(`Wave ${run.wave} cleared. The fountain runs again.`, 3);
+  }
+
+  /* The arena puts on the next stage's look. Same floor (same seed), so
+     nobody standing on it moves; the peddler restocks for the new stage. */
+  changeEndlessStage(stage) {
+    const def = Maps.byNumber(stage);
+    this.mapNumber = stage;
+    this.dungeon = new EndlessArena((this.baseSeed ^ ENDLESS.SEED_SALT) >>> 0, def);
+    this.propHash.rebuild(this.dungeon.props);
+    this.exploreCanvas = null;
+    this.hudCache = {};
+    document.getElementById('stage').classList.toggle('outdoor', !!def.outdoor);
+    this.fx.addFlash('#ffffff', 0.5);
+    this.toast(`The arena becomes ${def.name} — ${def.subtitle}.`, 4);
+    const promoted = this.player.setWeaponTier(stage, this);
+    if (promoted) setTimeout(() => this.toast(`You take up the ${promoted}.`, 4), 2200);
+  }
+
+  /* The companion shop: everyone but the two secret ones, each listed with
+     health, how they fight, their skill and today's price. */
+  openRecruit() {
+    this.state = 'recruit';
+    this.endless.phase = 'shop';
+    this.player.charging = false;
+    for (const k of ['left', 'right', 'up', 'down']) this.input[k] = 0;
+    this.input.mouseL = this.input.mouseR = false;
+    document.getElementById('recruitMsg').textContent = '';
+    document.getElementById('recruit').classList.remove('hidden');
+    this.renderRecruit();
+    // Open at the top (coins, party, price), with the keyboard on "next wave".
+    document.querySelector('#recruit .modal').scrollTop = 0;
+    document.getElementById('recruitGo').focus({ preventScroll: true });
+  }
+
+  partyCount() { return this.companions.filter(c => !c.dead).length; }
+
+  renderRecruit() {
+    const p = this.player;
+    const owned = this.partyCount();
+    const full = owned >= ENDLESS.PARTY_CAP;
+    const price = Endless.price(owned);
+    document.getElementById('recruitCoins').textContent = String(p.gold);
+    document.getElementById('recruitParty').textContent = `${owned} / ${ENDLESS.PARTY_CAP}`;
+    document.getElementById('recruitPrice').textContent = full ? 'party full' : `◈ ${price}`;
+    document.getElementById('recruitGo').textContent = `Wave ${this.endless.wave + 1} ▸`;
+    const list = document.getElementById('recruitList');
+    list.replaceChildren();
+    for (const kind of Endless.forSale()) {
+      const def = COMPANIONS[kind];
+      const withYou = this.companions.some(c => !c.dead && c.kind === kind);
+      const why = Endless.refusal({ owned, gold: p.gold, alreadyWithYou: withYou });
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'bag-item shop-item recruit-item' + (why ? ' poor' : '') + (withYou ? ' owned' : '');
+      const tag = withYou ? '<em class="ok">with you</em>'
+        : full ? '<em>party full</em>' : `<em class="price">◈ ${price}</em>`;
+      el.innerHTML = `<div class="item-ic recruit-ic" style="color:${def.color};border-color:${def.color}" aria-hidden="true">${def.glyph}</div>`
+        + `<div class="item-tx"><b style="color:${def.color}">${def.name}</b>`
+        + `<span>${def.hp} HP · ${Endless.role(def)}${def.skill ? ` · <i>${def.skill.name}</i> — ${def.skill.desc}` : ''}</span>${tag}</div>`;
+      el.setAttribute('aria-label', `${def.name}, ${def.hp} HP, ${Endless.role(def)}. `
+        + (withYou ? 'Already with you.' : `Costs ${price} coins.${why ? ' ' + this.recruitRefusalText(why, price) : ''}`));
+      el.onclick = () => this.buyCompanion(kind);
+      list.appendChild(el);
+    }
+  }
+
+  recruitRefusalText(why, price) {
+    if (why === RECRUIT_REFUSAL.FULL) return `Your party is full (${ENDLESS.PARTY_CAP}).`;
+    if (why === RECRUIT_REFUSAL.OWNED) return 'Already with you.';
+    return `Not enough coins: ${price} needed, you have ${this.player.gold}.`;
+  }
+
+  buyCompanion(kind) {
+    const p = this.player;
+    const owned = this.partyCount();
+    const price = Endless.price(owned);
+    const withYou = this.companions.some(c => !c.dead && c.kind === kind);
+    const why = Endless.refusal({ owned, gold: p.gold, alreadyWithYou: withYou });
+    const msg = document.getElementById('recruitMsg');
+    if (why) {
+      msg.textContent = this.recruitRefusalText(why, price);
+      msg.classList.add('bad');
+      this.audio.blip(160, 0.12, 0.08, 'sawtooth');
+      return;
+    }
+    p.gold -= price;
+    const spot = this.safeSpawnNear(p.x, p.y, 50, U.rand(0, Math.PI * 2), COMPANIONS[kind].radius + 2);
+    const c = new Companion(kind, spot.x, spot.y);
+    this.companions.push(c);
+    this.companionKinds.add(kind);
+    this.endless.recruited++;
+    this.fx.ring(c.x, c.y, 44, c.def.color, 30);
+    c.say('join', this, 1, true);
+    this.audio.summon();
+    msg.textContent = `${c.def.name} joins you for ${price}.`;
+    msg.classList.remove('bad');
+    this.renderRecruit();
+  }
+
+  closeRecruit() {
+    if (this.state !== 'recruit') return;
+    document.getElementById('recruit').classList.add('hidden');
+    this.state = 'playing';
+    this.hudCache = {};
+    this.endless.phase = 'break';
+    this.endless.t = ENDLESS.BREATHER;
+  }
+
+  // Death in Endless: the wave you reached, and the best for this class.
+  endEndless() {
+    this.state = 'end';
+    const p = this.player;
+    const run = this.endless;
+    const wave = run.wave;
+    let rec = { best: wave, isNew: false };
+    Save.updateMeta(m => { rec = Endless.recordWave(m, p.classId, wave); });
+    const mins = Math.floor(this.time / 60), secs = Math.floor(this.time % 60);
+    document.getElementById('endTitle').textContent = 'The Arena Keeps You';
+    document.getElementById('endSub').textContent =
+      `Wave reached ${wave} · Best ${rec.best}${rec.isNew ? ' — a new best!' : ''}`;
+    document.getElementById('endStats').innerHTML = [
+      ['Class', `${p.cls.className} (${p.weaponName})`],
+      ['Mode', 'Endless'],
+      ['Wave reached', `${wave}`],
+      [`Best (${p.cls.className})`, `${rec.best}`],
+      ['Stage', Maps.byNumber(this.mapNumber).name],
+      ['Level', `${p.level}`],
+      ['Enemies slain', `${p.kills}`],
+      ['Companions bought', `${run.recruited}`],
+      ['Boons taken', `${p.perksTaken.length}`],
+      ['Time', `${mins}m ${String(secs).padStart(2, '0')}s`],
+    ].map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('');
+    document.getElementById('againBtn').textContent = 'Back to the title';
+    document.getElementById('endscreen').classList.remove('hidden');
+  }
+
+  /* The wave banner, where the red shrine's sits: how many are left, or how
+     long until the next wave. Stragglers off screen get an arrow. */
+  drawEndlessBanner(ctx) {
+    const run = this.endless;
+    const w = Math.min(420, this.vw * 0.4), h = 11;
+    // Above the boss bar's title when a boss or miniboss bar is up.
+    const bigBar = (this.boss && !this.boss.dead) || this.activeMiniboss;
+    const x = (this.vw - w) / 2, y = this.vh - (bigBar ? 146 : 112);
+    ctx.save();
+    ctx.textAlign = 'center';
+    if (run.phase === 'fight') {
+      const left = this.endlessRemaining() + run.queue.length;
+      const total = Math.max(run.total, left, 1);
+      ctx.fillStyle = 'rgba(0,0,0,.72)';
+      ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+      ctx.fillStyle = '#c8452f';
+      ctx.fillRect(x, y, w * U.clamp((total - left) / total, 0, 1), h);
+      ctx.strokeStyle = 'rgba(255,90,60,.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+      ctx.fillStyle = '#ffb9a8';
+      ctx.font = '600 11px system-ui';
+      ctx.fillText(`WAVE ${run.wave} — ${left} ENEM${left === 1 ? 'Y' : 'IES'} LEFT`, this.vw / 2, y - 6);
+      if (left <= 5) {
+        for (const e of this.enemies) {
+          if (e.dead || e.neutral || e.def.ai === 'static') continue;
+          const sx = e.x - this.cam.x, sy = e.y - this.cam.y;
+          if (sx >= 0 && sx <= this.vw && sy >= 0 && sy <= this.vh) continue;
+          const a = Math.atan2(sy - this.vh / 2, sx - this.vw / 2);
+          ctx.save();
+          ctx.translate(this.vw / 2 + Math.cos(a) * Math.min(this.vw, this.vh) * 0.36,
+            this.vh / 2 + Math.sin(a) * Math.min(this.vw, this.vh) * 0.36);
+          ctx.rotate(a);
+          ctx.globalAlpha = 0.6 + Math.sin(this.time * 4) * 0.2;
+          ctx.fillStyle = '#ff3b1f';
+          ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -5); ctx.lineTo(-5, 5); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+      }
+    } else if (run.phase === 'break') {
+      ctx.fillStyle = '#ffd479';
+      ctx.font = '700 15px system-ui';
+      ctx.fillText(`WAVE ${run.wave + 1} IN ${Math.max(1, Math.ceil(run.t))}`, this.vw / 2, y);
+      ctx.fillStyle = 'rgba(240,230,210,.6)';
+      ctx.font = '10px system-ui';
+      ctx.fillText(run.wave ? 'drink from the fountain · the peddler is open' : 'the arena is yours, for now', this.vw / 2, y + 14);
+    }
+    ctx.restore();
   }
 
   /* ---------------- loadout roulette (R) ----------------
@@ -1734,7 +2100,7 @@ class Game {
     this.fx.addShake(18);
     this.fx.addFlash('#c8452f', 0.5);
     const name = c.name;
-    this.toast(c.boss.def.boss ? `The gate seals. ${name} wakes.` : `${name} — fight!`, 3.5);
+    this.toast(c.boss.def.boss && !this.isEndless ? `The gate seals. ${name} wakes.` : `${name} — fight!`, 3.5);
     this.companionSay('boss');
   }
 
@@ -2372,6 +2738,8 @@ class Game {
     this.cam.x = U.clamp(this.cam.x, 0, Math.max(0, worldW - this.vw));
     this.cam.y = U.clamp(this.cam.y, 0, Math.max(0, worldH - this.vh));
 
+    if (this.isEndless) this.updateEndless(dt);
+
     if (this.pendingLevelUps > 0 && this.state === 'playing') {
       this.pendingLevelUps--;
       this.openPerkChoice('level');
@@ -2420,15 +2788,27 @@ class Game {
     text('xpText', `LV ${p.level} · ${p.weaponName.toUpperCase()} ${U.roman(p.weaponLevel)}`);
     text('goldText', String(p.gold));
     text('killText', String(p.kills));
-    text('mapText', Maps.byNumber(this.mapNumber).name + (this.hard ? ' · HARD' : ''));
-    text('shrineText', this.purpleRevealed
-      ? `${this.shrinesDown}/${this.dungeon.redShrineCount} · Purple ${this.purpleDown}/${this.dungeon.purpleShrineCount}`
-      : `${this.shrinesDown}/${this.dungeon.redShrineCount}`);
-    flag('shrineChip', 'done', this.shrinesDown >= this.dungeon.redShrineCount);
-    text('regionText', this.currentRoom
-      ? (this.currentRoom.kind === 'boss' || this.currentRoom.kind === 'arena'
-        ? (this.boss ? this.boss.def.name : 'The Arena') : this.dungeon.regionName(this.currentRoom.tier))
-      : '…');
+    text('mapText', Maps.byNumber(this.mapNumber).name + (this.isEndless ? ' · ENDLESS' : this.hard ? ' · HARD' : ''));
+    if (this.isEndless) {
+      // Update 5.0: the chips read the wave, not the shrines and regions.
+      const run = this.endless;
+      text('shrineLabel', 'Wave');
+      text('shrineText', String(Math.max(1, run.wave)));
+      text('regionLabel', run.phase === 'fight' ? 'Left:' : 'Next:');
+      text('regionText', run.phase === 'fight' ? String(this.endlessRemaining() + run.queue.length)
+        : run.phase === 'break' ? `${Math.max(1, Math.ceil(run.t))}s` : 'break');
+    } else {
+      text('shrineLabel', 'Shrines:');
+      text('regionLabel', 'Region:');
+      text('shrineText', this.purpleRevealed
+        ? `${this.shrinesDown}/${this.dungeon.redShrineCount} · Purple ${this.purpleDown}/${this.dungeon.purpleShrineCount}`
+        : `${this.shrinesDown}/${this.dungeon.redShrineCount}`);
+      flag('shrineChip', 'done', this.shrinesDown >= this.dungeon.redShrineCount);
+      text('regionText', this.currentRoom
+        ? (this.currentRoom.kind === 'boss' || this.currentRoom.kind === 'arena'
+          ? (this.boss ? this.boss.def.name : 'The Arena') : this.dungeon.regionName(this.currentRoom.tier))
+        : '…');
+    }
 
     const heavyCost = p.cls.heavy.cost * p.costMul * p.staminaCostMul * 0.35;
     const mobCost = p.cls.mobility.cost * p.mobCostMul * p.staminaCostMul;
@@ -4021,6 +4401,7 @@ class Game {
     /* Shrine fight banner. It sits above the boss bar's slot and mirrors it,
        because it is the same kind of commitment: a fight you have started and
        have to finish. */
+    if (this.isEndless && !this.cinematic) this.drawEndlessBanner(ctx);
     if (this.activeShrine) {
       const s = this.activeShrine;
       const total = s.waveTotal || 1;

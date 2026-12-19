@@ -436,6 +436,46 @@ the Day-ZEE yards' Gunship, Vatborn and EXO-7) first sees you.
 - Which openings a save has seen is kept in the save. Older saves have seen
   none, so each type plays its full opening once.
 
+### Endless mode
+
+A second way to play, picked on the title screen: **Story** (the three stages,
+saved to a slot) or **Endless**. Pick Endless, then any of the six weapons.
+
+- You fight in the **100×100-tile boss arena**, wave after wave. The arena
+  wears **Tripolisis** for waves 1–10, **Sarapolis** for 11–20 and **Day-ZEE**
+  for 21–30, then goes round again; each new stage hands you that stage's
+  weapon, as descending does in a story run.
+- **Waves.** Wave *N* brings `6 + 1.5 × N` enemies (at most 36), arriving in
+  groups of six, drawn from **every** stage's spawn tables — the newer enemies
+  included — with the pool widening a tier every 4 waves. Their threat rises
+  one step every 3 waves, and the chance of an elite is `4% + 1.2% × N` (at
+  most 50%).
+- **Every 5th wave** a **miniboss** joins (any of the sixteen, at 20,000 HP,
+  +35% for each later one) with half the usual escort. **Every 10th** a
+  **boss** of the current stage (gate or purple path) at 60,000 HP, +50% each
+  time, with a quarter of the escort. Each plays its full opening the first
+  time a run meets it.
+- **After each wave** the coins on the floor fly to you, then you **pick one of
+  three upgrades** (from wave 5 on the pick mixes in Forgotten Shrine boons),
+  then the **companion shop** opens. Leave it and the next wave comes six
+  seconds later.
+- **Companions are bought with coins**: **500** for the first, **+250** for
+  each one already with you, **five at most**. Every companion is for sale
+  except Grumpy Joe and John Space. The shop lists each one's health, how they
+  fight and their skill; it refuses (and says why) when you are short or full.
+  Bought companions are ordinary companions: they can be downed and revived,
+  sit in the party bar and wear gear.
+- **The fountain** in the middle of the arena is dry while a wave is on and
+  fills again when it ends — **one drink per break**. The Hollow Peddler
+  stands beside it and restocks with each new stage.
+- The HUD reads **Wave** and **Left** (or the countdown to the next wave), and
+  a bar above your abilities counts the wave down; the last few stragglers get
+  an arrow.
+- **No save.** An Endless run cannot be suspended, and story saves are never
+  touched. When you fall the screen shows **"Wave reached N · Best M"**, and the
+  best wave for each class is kept and shown on the weapon cards when Endless
+  is selected. Hard mode does not apply to Endless.
+
 ## Update 4.1 — Mobile Improvements and More Adventures
 
 ### Mobile
@@ -672,6 +712,9 @@ python3 -m http.server 8123
 
 then visit `http://localhost:8123`.
 
+On the title screen choose **Story** (pick a save slot, then a weapon) or
+**Endless** (just a weapon — no save; see *Endless mode* above).
+
 ## Controls
 
 | | |
@@ -683,7 +726,7 @@ then visit `http://localhost:8123`.
 | `SHIFT` | Dash / Roll — costs energy, grants brief invulnerability |
 | `SPACE` | Parry — a short window that negates blue attacks. As the Ninja, **double-tap** to toggle **Blitz**. **Hold** beside a downed companion for 4 s to revive them |
 | `R` | Tap to cycle your loadout, hold to pick from the wheel |
-| `E` | Interact with chests, fountains, shrines, merchants, the Warden's Gate — and John Space |
+| `E` | Interact with chests, fountains, shrines, merchants, the Warden's Gate — and John Space. In Endless's companion shop, `E`, `Enter` or `Esc` starts the next wave |
 | `M` | Music on / off |
 | `I` | Inventory: your gear, your coins, your companions' gear |
 | `TAB` | World map |
@@ -1098,7 +1141,9 @@ slot resumes it; clicking an empty one selects it for a new run.
 It is a *suspend/resume* save, not a checkpoint. The save is deleted the moment
 it is loaded and the moment a run ends, so you can put a run down — but you
 cannot reload to undo a death. A separate record (runs, wins, bosses felled,
-best time) survives everything.
+best time) survives everything. It also keeps Endless mode's best wave per
+class (`endlessBest`, e.g. `{ "melee": 12 }`); an Endless run itself is never
+saved.
 
 The save is ~1 KB because it stores inputs rather than results: map seeds, perk
 ids, and which props you used. The dungeon itself is regenerated from its seed,
@@ -1164,6 +1209,7 @@ js/bosses3.js     five more corrupted-shrine minibosses for the deep stages (5.0
 js/bosses4.js     five Day-ZEE minibosses: two from its shrines, three in yards (5.0)
 js/dialogue.js    companion lines (4.1)
 js/cinematics.js  boss and miniboss openings: the timeline player and its scripts (5.0)
+js/endless.js     Endless mode: wave rules, companion prices, best-wave record, the arena map (5.0)
 js/audio.js       synthesised sound effects and the music sequencer
 js/platform.js    fullscreen, the mobile zoom guard, service-worker registration
 js/touch.js       touch controls for phones and tablets

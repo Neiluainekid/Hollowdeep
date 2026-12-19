@@ -36,8 +36,8 @@
     <div class="hud-top">
       <div class="chip" id="goldChip">◈ <b id="goldText">0</b></div>
       <div class="chip" id="mapChip"><b id="mapText">Tripolisis</b></div>
-      <div class="chip" id="shrineChip">Shrines: <b id="shrineText">0/5</b></div>
-      <div class="chip" id="depthChip">Region: <b id="regionText">Entry Halls</b></div>
+      <div class="chip" id="shrineChip"><span id="shrineLabel">Shrines:</span> <b id="shrineText">0/5</b></div>
+      <div class="chip" id="depthChip"><span id="regionLabel">Region:</span> <b id="regionText">Entry Halls</b></div>
       <div class="chip" id="killChip">Slain: <b id="killText">0</b></div>
     </div>
 
@@ -72,6 +72,17 @@
       <h1>HOLLOWDEEP</h1>
       <p class="tagline">Two dungeons sprawl beneath the world, and above them a base the dead overran.<br>
         You may carry <em>one</em> weapon down. What you choose is what you become.</p>
+
+      <!-- Update 5.0: Story (the three stages, saved to a slot) or Endless (waves in the arena). -->
+      <div class="mode-row" role="group" aria-label="Game mode">
+        <button class="mode-btn on" id="modeStory" type="button" aria-pressed="true">
+          <b>Story</b><span>Three stages, saved to a slot</span>
+        </button>
+        <button class="mode-btn" id="modeEndless" type="button" aria-pressed="false">
+          <b>Endless</b><span>Waves in the arena · upgrades after each · buy companions</span>
+        </button>
+      </div>
+      <div class="slot-hint endless-hint hidden" id="endlessHint">Endless: pick a weapon to begin. No save — your best wave per class is kept.</div>
 
       <div id="slotBox" class="slots">
         <div class="slots-head">Save slots</div>
@@ -227,6 +238,25 @@
     </div>
   </div>
 
+  <!-- ============ ENDLESS: COMPANION SHOP (Update 5.0) ============ -->
+  <div id="recruit" class="screen hidden">
+    <div class="modal inv" role="dialog" aria-modal="true" aria-labelledby="recruitTitle">
+      <h2 id="recruitTitle">Hire a Companion</h2>
+      <p class="sub">"Coin up front. We fight till we drop — then you pick us up."</p>
+      <div class="recruit-head">
+        <div class="inv-coins">◈ Coins <b id="recruitCoins">0</b></div>
+        <div class="inv-coins">Party <b id="recruitParty">0 / 5</b></div>
+        <div class="inv-coins">Next one costs <b id="recruitPrice">◈ 500</b></div>
+      </div>
+      <div class="inv-bag shop-list" id="recruitList"></div>
+      <p class="recruit-msg" id="recruitMsg" role="status" aria-live="polite"></p>
+      <div class="recruit-foot">
+        <button class="btn" id="recruitGo" type="button">Next wave ▸</button>
+      </div>
+      <p class="sub">Each companion costs 500, plus 250 for every one already with you · five at most · ESC or Enter for the next wave</p>
+    </div>
+  </div>
+
   <!-- ============ LEVEL UP ============ -->
   <div id="levelup" class="screen hidden">
     <div class="modal">
@@ -297,6 +327,7 @@
 <script src="js/bosses4.js"></script>
 <script src="js/dialogue.js"></script>
 <script src="js/cinematics.js"></script>
+<script src="js/endless.js"></script>
 <script src="js/platform.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/audio.js"></script>

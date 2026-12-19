@@ -208,6 +208,35 @@ h1{
 .hard-toggle b{color:inherit}
 .chip.hard{border-color:rgba(200,69,47,.7);box-shadow:0 0 12px rgba(200,40,20,.3)}
 .chip.hard b{color:#ff8a6a}
+/* Update 5.0: Story / Endless on the title, and Endless's companion shop. */
+.mode-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:0 auto 18px;max-width:760px;font-family:system-ui,sans-serif}
+.mode-btn{
+  flex:1 1 220px;max-width:330px;min-height:48px;cursor:pointer;font:inherit;color:var(--dim);text-align:left;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:10px 14px;
+  transition:border-color .15s,background .15s;
+}
+.mode-btn b{display:block;font-size:12px;letter-spacing:2.6px;text-transform:uppercase;color:var(--ink);font-weight:600}
+.mode-btn span{display:block;font-size:11.5px;margin-top:3px;line-height:1.35}
+.mode-btn:hover{border-color:var(--edge)}
+.mode-btn.on{border-color:var(--gold);background:rgba(226,179,74,.14)}
+.mode-btn.on b{color:var(--gold)}
+.mode-btn:focus-visible,.recruit-item:focus-visible,#recruitGo:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.endless-hint{margin:-6px 0 18px}
+.card-best{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:1.4px;color:#ffb9a8;margin:-6px 0 10px}
+.recruit-head{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin-bottom:12px}
+.recruit-ic{width:28px;height:28px;border:1.5px solid;border-radius:50%;font:700 14px/25px system-ui,sans-serif}
+.recruit-item{min-height:48px}
+.recruit-item.owned{opacity:.6;cursor:default}
+.recruit-item i{font-style:normal;color:var(--ink)}
+.recruit-msg{min-height:18px;text-align:center;font-family:system-ui,sans-serif;font-size:12.5px;color:#8fd18f;margin:10px 0 4px}
+.recruit-msg.bad{color:#ff8a6a}
+.recruit-foot{text-align:center;margin:6px 0 4px}
+@media (max-height:520px){
+  .mode-row{margin-bottom:10px}
+  .mode-btn{padding:6px 10px;min-height:44px}
+  .mode-btn span{display:none}
+  .recruit-head{gap:12px;margin-bottom:6px}
+}
 .perk.shrine-perk{border-color:rgba(126,168,255,.55);box-shadow:0 0 18px rgba(126,168,255,.15)}
 .card h2{font-size:25px;font-weight:400;letter-spacing:1.4px;margin-bottom:3px}
 .klass{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:3.4px;color:var(--gold);margin-bottom:12px}

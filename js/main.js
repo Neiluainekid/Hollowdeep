@@ -60,8 +60,48 @@
     hardBtn.innerHTML = `☠ Hard Mode: <b>${hard ? 'ON — welcome to hell' : 'Off'}</b>`;
   });
 
+  /* Update 5.0: Story or Endless. Endless keeps no save and ignores hard
+     mode, so the slots and the toggle step aside; each weapon card shows
+     its best wave instead. */
+  let mode = GAME_MODE.STORY;
+  const modeBtns = {
+    [GAME_MODE.STORY]: document.getElementById('modeStory'),
+    [GAME_MODE.ENDLESS]: document.getElementById('modeEndless'),
+  };
+  function renderMode() {
+    const endless = mode === GAME_MODE.ENDLESS;
+    for (const [m, btn] of Object.entries(modeBtns)) {
+      btn.classList.toggle('on', m === mode);
+      btn.setAttribute('aria-pressed', String(m === mode));
+    }
+    document.getElementById('slotBox').classList.toggle('hidden', endless);
+    document.getElementById('endlessHint').classList.toggle('hidden', !endless);
+    hardBtn.classList.toggle('hidden', endless);
+    const meta = Save.readMeta();
+    document.querySelectorAll('.card').forEach((card) => {
+      let tag = card.querySelector('.card-best');
+      if (!tag) {
+        tag = document.createElement('div');
+        tag.className = 'card-best';
+        card.querySelector('.klass').after(tag);
+      }
+      const best = Endless.bestWave(meta, card.dataset.class);
+      tag.textContent = best ? `Endless best: wave ${best}` : 'Endless: no waves yet';
+      tag.classList.toggle('hidden', !endless);
+    });
+  }
+  for (const [m, btn] of Object.entries(modeBtns)) {
+    btn.addEventListener('click', () => { mode = m; renderMode(); });
+  }
+  renderMode();
+
   document.querySelectorAll('.card').forEach((card) => {
     card.addEventListener('click', () => {
+      if (mode === GAME_MODE.ENDLESS) {
+        if (game.touch.active) Platform.enterFullscreen();
+        game.startEndless(card.dataset.class, document.getElementById('seedInput').value);
+        return;
+      }
       // Starting fresh in an occupied slot discards whatever was suspended there.
       if (Save.hasRun(selectedSlot)
         && !confirm(`Slot ${selectedSlot} holds a suspended run. Overwrite it?`)) return;

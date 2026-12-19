@@ -7,6 +7,9 @@
                  but you cannot reload to undo a death.
 
      META_KEY  — never deleted. Bosses first felled, best time, classes played.
+                 Update 5.0: `endlessBest` — Endless mode's best wave per
+                 class, { [classId]: wave }, e.g. { melee: 12, ninja: 7 }
+                 (absent until the first Endless run ends; js/endless.js).
 
    The save stores *inputs*, not derived state. Perks are stored as ids and
    replayed through perk.apply() on load, so retuning a perk later fixes old
@@ -118,7 +121,7 @@ const Save = {
   },
 
   blankMeta() {
-    return { runs: 0, wins: 0, deaths: 0, bestTime: null, classesPlayed: [], bossesFelled: [] };
+    return { runs: 0, wins: 0, deaths: 0, bestTime: null, classesPlayed: [], bossesFelled: [], endlessBest: {} };
   },
 
   writeMeta(meta) {
