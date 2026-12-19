@@ -396,6 +396,46 @@ at least one, your class's own first, and a class never sees another class's.
   rest can stack like the older shrine boons. Saves keep boons by id, so older
   saves load unchanged.
 
+### Boss openings
+
+Every boss and every miniboss now makes an entrance. The first time a save
+meets one of a kind, the world stops for a **~15 second opening**:
+
+- the camera pans from you to it and pushes in while the letterbox bars come
+  down and the HUD steps aside;
+- it **arrives** — rising out of the floor, dropping in from above, powering
+  up where it stands, flickering into being, or (the Gunship) flying in;
+- a hit, a flash and a music sting, then its **title card**: what it is
+  (boss, miniboss, corrupted- or purple-shrine keeper), its name and epithet;
+- it says its lines, typed out under the card;
+- it shows off **one signature attack**, fired at an empty patch of floor off
+  to one side — the Forest Guardian's vine snare, the Sun God's pillars,
+  Judgement's Prejudice, Colonel Zee's airstrike, Thrall's Super-Slam, the
+  Battleship's broadside, the Gunship's Hellfire, EXO-7's railgun, and so on;
+- then the camera comes back to you and the fight starts.
+
+The eight bosses (Gail & Galor, Thrall and the Divine Luminescence included)
+and the Gunship, Battleship and EXO-7 have their own scripts; every other
+miniboss gets the same 15 seconds built from its name, epithet, lines and the
+heavy that ends its first combo. Later meetings with a type already seen get
+the short intro. Minibosses have it too: when a corrupted or purple shrine
+wakes its keeper, and when a placed one (the Battle Tank, the Battleship and
+the Day-ZEE yards' Gunship, Vatborn and EXO-7) first sees you.
+
+- **SKIP** sits in the top-left corner (inside the top bar), big enough for a
+  thumb. A tap anywhere on a touch screen, or `E`, `Space`, `Enter` or `Esc`,
+  skips too. The key that skips does nothing else until you let go of it, so
+  skipping with `Space` never parries, never starts half of a Ninja's Blitz
+  double-tap and never begins a revive.
+- Nothing in an opening can hurt you or anyone else: the showcase is drawn,
+  not fired. The fight begins with the boss where it stood and its attack
+  timers fresh.
+- The six Update 4.0 minibosses (Battle Tank, Battleship, Corrupted Colossus,
+  Brood Mother, Hex Knight, Abomination) had nothing to say; each now has two
+  opening lines.
+- Which openings a save has seen is kept in the save. Older saves have seen
+  none, so each type plays its full opening once.
+
 ## Update 4.1 — Mobile Improvements and More Adventures
 
 ### Mobile
@@ -814,10 +854,13 @@ boss** — a parry against a light attack simply does not catch it. Parrying a
 heavy opens the rhythm break, which is where the real damage is: chip damage
 barely marks a six-figure health bar.
 
-When the gate opens the world stops for the boss's **intro**: the camera finds
-it, the bars come down, it rises out of the floor and speaks (`E` skips). It
-talks again on each phase change, sometimes as a heavy winds up, and as it
-falls.
+When the gate opens the world stops for the boss's **opening**: the camera
+finds it, the bars come down, it makes its entrance, its name card rises and it
+speaks. The first time a save meets a boss (or miniboss) it is the full ~15
+second opening, signature attack and all; after that it is the short intro (see
+*Boss openings* under Update 5.0). **SKIP** in the top-left corner, a tap, or
+`E` / `Space` / `Enter` / `Esc` skips. It talks again on each phase change,
+sometimes as a heavy winds up, and as it falls.
 
 ## Art
 
@@ -1120,6 +1163,7 @@ js/bosses2.js     purple-shrine bosses, shockwaves and the Radiance flood (4.1)
 js/bosses3.js     five more corrupted-shrine minibosses for the deep stages (5.0)
 js/bosses4.js     five Day-ZEE minibosses: two from its shrines, three in yards (5.0)
 js/dialogue.js    companion lines (4.1)
+js/cinematics.js  boss and miniboss openings: the timeline player and its scripts (5.0)
 js/audio.js       synthesised sound effects and the music sequencer
 js/platform.js    fullscreen, the mobile zoom guard, service-worker registration
 js/touch.js       touch controls for phones and tablets

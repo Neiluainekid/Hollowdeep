@@ -492,6 +492,17 @@ const BOSS_KITS = {
   },
 };
 
+/* Update 5.0: the 4.0 minibosses had nothing to say. Their openings
+   (js/cinematics.js) need a line or two each. */
+Object.assign(BOSS_LINES, {
+  tank: { intro: ['*the turret turns. Slowly. Toward you.*', '[loudspeaker] CIVILIAN. LIE FACE DOWN. THIS IS YOUR ONLY WARNING.'] },
+  battleship: { intro: ['[tannoy] ...all hands, battle stations. Battle stations.', '[tannoy] Contact on the dock. Main guns, track and fire.'] },
+  colossus: { intro: ['...I was a wall once. I kept things out.', '...now I keep YOU in.'] },
+  broodmother: { intro: ['*a hundred legs. A hundred eyes. All of them turning to you.*', 'Hush now. The children are hungry.'] },
+  hexknight: { intro: ['I swore an oath to guard this place. I broke it.', 'I will not break again. You will.'] },
+  abomination: { intro: ['*it was a man, once. Several men.*', 'HUUUNGRY... SO... HUUUNGRY...'] },
+});
+
 /* What the new bosses say. */
 Object.assign(BOSS_LINES, {
   colonel: {

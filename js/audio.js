@@ -384,6 +384,20 @@ class Audio2 {
     this.noise({ dur: 1.2, gain: 0.2, from: 700, to: 90, q: 0.8, type: 'lowpass' });
   }
 
+  /* Update 5.0 — boss openings. The ground before something arrives, and
+     the stab under its name card: a low hit, a falling brass chord, a
+     wash of noise. */
+  rumble() {
+    this.noise({ dur: 1.6, gain: 0.14, from: 260, to: 60, q: 0.7, type: 'lowpass' });
+    this.sweep(46, 38, 1.6, 0.08, 'sine');
+  }
+
+  sting() {
+    this.blip(55, 1.4, 0.24, 'sine');
+    for (const [f, g] of [[110, 0.09], [131, 0.06], [165, 0.05], [220, 0.035]]) this.sweep(f * 1.02, f * 0.94, 1.5, g, 'sawtooth');
+    this.noise({ dur: 1.1, gain: 0.14, from: 2400, to: 140, q: 0.6, type: 'lowpass' });
+  }
+
   heartbeat() {
     this.blip(62, 0.12, 0.18, 'sine');
     setTimeout(() => this.blip(55, 0.14, 0.14, 'sine'), 170);

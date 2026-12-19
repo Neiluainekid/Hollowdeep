@@ -59,7 +59,10 @@ class Game {
     this.roulette = { open: false, held: 0, slot: Seq.FIRST };
     this.trail = [];              // player breadcrumbs that followers track
     this.companionKinds = new Set();   // one of each kind per dungeon
-    this.cinematic = null;        // boss intro
+    this.cinematic = null;        // boss intro (a Cinematic, js/cinematics.js)
+    this.camZoom = 1;             // only a cinematic ever moves this off 1
+    this.seenIntros = new Set();  // boss/miniboss types whose full opening this save has seen
+    this.cineHeld = new Set();    // keys that skipped a cinematic, swallowed until released
     this.speech = null;           // boss line over its head
     this.invView = 0;             // inventory: 0 = you, 1.. = companions
     this.shopProp = null;
@@ -137,12 +140,16 @@ class Game {
         e.preventDefault();
         return;
       }
-      // A boss intro can be skipped.
-      if (this.cinematic && !e.repeat && ['KeyE', 'Space', 'Enter', 'Escape'].includes(e.code)) {
-        this.skipCinematic();
+      /* A boss intro can be skipped. The key that skips it does nothing else
+         until it is let go — Space must not also parry, start a Ninja's Blitz
+         double-tap or (held) revive someone once the fight is on. */
+      if (this.cinematic && CINE.KEYS.includes(e.code)) {
+        if (!e.repeat) this.skipCinematic();
+        this.cineHeld.add(e.code);
         e.preventDefault();
         return;
       }
+      if (this.cineHeld.has(e.code)) { e.preventDefault(); return; }
       if (e.code === 'KeyI' && !e.repeat && this.state === 'playing') { this.openInventory(); e.preventDefault(); return; }
       // While the rhythm break is up, WASD is the minigame, not movement.
       if (this.rhythm && !this.rhythm.done && !e.repeat
@@ -169,6 +176,7 @@ class Game {
     });
 
     window.addEventListener('keyup', (e) => {
+      this.cineHeld.delete(e.code);
       if (e.code in keyMap) this.input[keyMap[e.code]] = 0;
       if (e.code === 'Space') this.input.parry = this.input.spaceHeld = false;
       if (e.code === 'KeyR') this.closeRoulette();
@@ -189,6 +197,7 @@ class Game {
       if (e.button === 2) this.input.mouseR = false;
     });
     window.addEventListener('blur', () => {
+      this.cineHeld.clear();
       this.input.mouseL = this.input.mouseR = false;
       this.input.parry = this.input.parryPressed = this.input.spaceHeld = false;
       this.input.left = this.input.right = this.input.up = this.input.down = 0;
@@ -205,6 +214,8 @@ class Game {
     document.getElementById('invNext').onclick = () => this.cycleInventory(1);
     document.getElementById('againBtn').onclick = () => location.reload();
     document.getElementById('musicBtn').onclick = () => this.toggleMusic();
+    // Update 5.0: the boss openings' SKIP button (top left, mouse and touch).
+    document.getElementById('skipBtn').onclick = () => this.skipCinematic();
   }
 
   /* Space, or the PARRY button: every tap parries at once. Update 5.0: as
@@ -270,6 +281,7 @@ class Game {
     this.time = 0;
     this.player = null;
     this.pendingClassId = classId;
+    this.seenIntros = new Set();
 
     Save.clearRun(this.saveSlot);
     Save.updateMeta(m => {
@@ -310,6 +322,8 @@ class Game {
     this.resetGrumpyJoe();
     this.trail = [];
     this.cinematic = null;
+    this.camZoom = 1;
+    this.setCinematicUi(false);
     this.speech = null;
     this.fx.clear();
     // A save from before Update 5.0 is rebuilt with every cage it had.
@@ -409,6 +423,8 @@ class Game {
         explored: Save.encodeExplored(d.explored),
         merchants,
         companionKinds: [...this.companionKinds],
+        // Update 5.0: boss/miniboss types whose full opening has played.
+        seenIntros: [...this.seenIntros],
         // Update 5.0: built under the cage limit. A save without this is
         // older, and is rebuilt the old way (Dungeon.placeStageCages).
         ...(d.legacyCages ? {} : { cageLimit: Maps.CAGE_LIMIT }),
@@ -473,6 +489,8 @@ class Game {
       if (m && m.type === 'merchant') m.stock = stock.filter(id => Gear.get(id));
     }
     this.companionKinds = new Set(w.companionKinds || []);
+    // A save from before the openings has seen none of them.
+    this.seenIntros = new Set(Array.isArray(w.seenIntros) ? w.seenIntros : []);
     if (w.joe) this.restoreGrumpyJoe(w.joe);
 
     // Companions come back at your side, with their levels and gear.
@@ -1093,6 +1111,7 @@ class Game {
     this.fx.addFlash('#c050ff', 0.4);
     this.toast('The purple shrine cracks. Its keeper wakes.', 4);
     this.audio.blip(70, 0.7, 0.2, 'sawtooth');
+    this.startCinematic(mb);
   }
 
   updatePurpleShrines() {
@@ -1485,8 +1504,9 @@ class Game {
     this.fx.addFlash('#b05cff', 0.4);
     this.toast('The corruption answers. Something wakes.', 4);
     this.audio.blip(80, 0.7, 0.2, 'sawtooth');
-    // Update 5.0: the ones with something to say announce themselves.
-    this.bossSay(boss, 'intro');
+    // Update 5.0: a true miniboss gets its opening; a swollen elite just speaks.
+    if (def.miniboss) this.startCinematic(boss);
+    else this.bossSay(boss, 'intro');
   }
 
   updateCorruptShrines() {
@@ -1653,91 +1673,86 @@ class Game {
   /* ---------------- Update 3.0: boss intros and lines ----------------
      Every boss gets an entrance: the world stops, the camera finds it, the
      bars come down, its name card rises, and it speaks. Any of E / Space /
-     Enter / Esc skips. In the fight it talks on phase changes, sometimes
-     before a heavy, and once more when it falls. */
+     Enter / Esc, the SKIP button or a tap skips. In the fight it talks on
+     phase changes, sometimes before a heavy, and once more when it falls.
+
+     Update 5.0: minibosses too, and the first meeting with each type in a
+     save is a ~15 second opening (js/cinematics.js); later ones are short. */
 
   startCinematic(boss) {
-    const lines = (BOSS_LINES[boss.type] || {}).intro || ['...'];
-    this.cinematic = { boss, t: 0, dur: 2.2 + lines.length * 1.9, lines };
+    if (this.cinematic || !boss || boss.dead) return;
+    const full = !this.seenIntros.has(boss.type);
+    this.seenIntros.add(boss.type);
+    boss.introPlayed = true;
+    boss.atk = null;
+    boss.vx = boss.vy = 0;
+    this.cinematic = new Cinematic(this, boss, full);
     this.speech = null;
     this.player.charging = false;
-    for (const k of ['left', 'right', 'up', 'down']) this.input[k] = 0;
-    this.fx.addShake(12);
-    this.audio.blip(55, 1.2, 0.2, 'sawtooth');
-    this.audio.roar();
+    this.clearCinematicInput();
+    // A miniboss's track starts with its opening, not after it.
+    if (boss.def.miniboss) this.activeMiniboss = boss;
+    this.setCinematicUi(true);
+  }
+
+  /* Nothing pressed before or during a cinematic carries into the fight:
+     no queued click, no parry, no half of a Blitz double-tap. A Space still
+     held from before is swallowed until it is released. */
+  clearCinematicInput() {
+    const i = this.input;
+    for (const k of ['left', 'right', 'up', 'down']) i[k] = 0;
+    if (i.spaceHeld) this.cineHeld.add('Space');
+    i.parry = i.parryPressed = i.spaceHeld = false;
+    i.lPressed = i.rPressed = false;
+    i.dash = false;
+    this._lastParryTap = -Infinity;
+  }
+
+  // The HUD steps aside and the SKIP button appears (top left).
+  setCinematicUi(on) {
+    document.getElementById('stage').classList.toggle('cinematic', on);
+    document.getElementById('skipBtn').classList.toggle('hidden', !on);
   }
 
   skipCinematic() {
-    if (this.cinematic) this.cinematic.t = Math.max(this.cinematic.t, this.cinematic.dur - 0.35);
+    if (this.cinematic) this.cinematic.skip();
   }
 
   updateCinematic(dt) {
     const c = this.cinematic;
-    c.t += dt;
-    // Ease the camera onto the boss, and back to the player at the end.
-    const focus = c.t < c.dur - 0.6 ? c.boss : this.player;
-    const tx = focus.x - this.vw / 2, ty = focus.y - this.vh / 2;
-    this.cam.x = U.damp(this.cam.x, tx, 0.09, dt);
-    this.cam.y = U.damp(this.cam.y, ty, 0.09, dt);
-    // The boss rises into place over the first second.
-    c.boss.introScale = U.clamp(c.t / 1.1, 0, 1);
-    if (c.t >= c.dur) {
-      c.boss.introScale = 1;
-      this.cinematic = null;
-      this.fx.addShake(18);
-      this.fx.addFlash('#c8452f', 0.5);
-      this.toast(`The gate seals. ${c.boss.def.name} wakes.`, 3.5);
-      this.companionSay('boss');
+    c.update(dt, this);
+    if (c.done) this.finishCinematic();
+  }
+
+  finishCinematic() {
+    const c = this.cinematic;
+    c.finish();
+    this.cinematic = null;
+    this.camZoom = 1;
+    this.setCinematicUi(false);
+    this.clearCinematicInput();
+    this.fx.addShake(18);
+    this.fx.addFlash('#c8452f', 0.5);
+    const name = c.name;
+    this.toast(c.boss.def.boss ? `The gate seals. ${name} wakes.` : `${name} — fight!`, 3.5);
+    this.companionSay('boss');
+  }
+
+  /* A placed miniboss (the yards' war machines, the Battleship...) gets its
+     opening the moment it has seen you and is close enough to matter. */
+  checkMinibossIntros() {
+    if (this.cinematic) return;
+    const p = this.player;
+    for (const e of this.enemies) {
+      if (e.dead || !e.def.miniboss || !e.aggro || e.introPlayed) continue;
+      if (U.dist(e.x, e.y, p.x, p.y) > CINE.WAKE_RANGE) continue;
+      this.startCinematic(e);
+      return;
     }
   }
 
   drawCinematic(ctx) {
-    const c = this.cinematic;
-    if (!c) return;
-    const t = c.t, W = this.vw, H = this.vh;
-    const bar = Math.min(1, t / 0.5, (c.dur - t) / 0.4) * H * 0.12;
-    ctx.save();
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, W, bar);
-    ctx.fillRect(0, H - bar, W, bar);
-
-    // Name card.
-    const card = U.clamp((t - 0.5) / 0.6, 0, 1) * U.clamp((c.dur - t) / 0.4, 0, 1);
-    ctx.globalAlpha = card;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = c.boss.def.color;
-    ctx.shadowBlur = 24; ctx.shadowColor = c.boss.def.color;
-    ctx.font = '400 46px "Iowan Old Style", Palatino, Georgia, serif';
-    ctx.fillText(c.boss.def.name.toUpperCase(), W / 2, H * 0.24 + (1 - card) * 20);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(240,230,210,.8)';
-    ctx.font = '600 13px system-ui';
-    ctx.fillText((c.boss.def.title || '').toUpperCase(), W / 2, H * 0.24 + 28);
-
-    // Dialogue, typed out a line at a time.
-    const lt = t - 1.2;
-    if (lt > 0) {
-      const i = Math.min(c.lines.length - 1, Math.floor(lt / 1.9));
-      const line = c.lines[i];
-      const shown = line.slice(0, Math.floor((lt - i * 1.9) * 40));
-      const bw = Math.min(640, W * 0.8), bh = 52;
-      const bx = (W - bw) / 2, by = H - bar - bh - 18;
-      ctx.globalAlpha = card * 0.85;
-      ctx.fillStyle = 'rgba(10,8,14,.9)';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = c.boss.def.color;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx, by, bw, bh);
-      ctx.globalAlpha = card;
-      ctx.fillStyle = '#f0e6d2';
-      ctx.font = 'italic 17px "Iowan Old Style", Palatino, Georgia, serif';
-      ctx.fillText(`“${shown}”`, W / 2, by + 32);
-    }
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#f0e6d2';
-    ctx.font = '11px system-ui';
-    ctx.fillText('E — skip', W - 50, H - 12);
-    ctx.restore();
+    if (this.cinematic) this.cinematic.draw(ctx, this.vw, this.vh, !!(this.touch && this.touch.active));
   }
 
   bossSay(boss, key) {
@@ -2253,6 +2268,7 @@ class Game {
       const dd = U.dist(e.x, e.y, this.player.x, this.player.y);
       if (dd < bestD) { bestD = dd; this.activeMiniboss = e; }
     }
+    this.checkMinibossIntros();
 
     // Low health: you can hear it.
     const frac = this.player.hp / this.player.maxHp;
@@ -2589,6 +2605,13 @@ class Game {
     if (!this.dungeon) return;
 
     ctx.save();
+    // Update 5.0: a cinematic may push the camera in, about the screen's centre.
+    const z = this.camZoom;
+    if (z !== 1) {
+      ctx.translate(this.vw / 2, this.vh / 2);
+      ctx.scale(z, z);
+      ctx.translate(-this.vw / 2, -this.vh / 2);
+    }
     ctx.translate(-Math.round(this.cam.x) + this.fx.shakeX, -Math.round(this.cam.y) + this.fx.shakeY);
 
     this.drawTiles(ctx);
@@ -2608,6 +2631,7 @@ class Game {
     this.drawPlayer(ctx);
     if (this.touch && !this.cinematic) this.touch.drawCrosshair(ctx, this.time);
     for (const pr of this.projectiles) pr.draw(ctx);
+    if (this.cinematic) this.cinematic.drawWorld(ctx);
     this.fx.drawParticles(ctx);
     if (!this.cinematic) this.drawReticle(ctx);
     this.fx.drawTexts(ctx);
@@ -3403,20 +3427,24 @@ class Game {
       ctx.shadowBlur = e.elite || e.def.boss ? 20 : 0;
       ctx.shadowColor = e.def.color;
 
+      // During its opening a boss or miniboss is posed by the cinematic:
+      // rising out of the floor, dropping in, flying in (js/cinematics.js).
+      const cp = e.cinePose;
+      let clock = this.time;
+      if (cp) {
+        ctx.translate(x + cp.dx, y + e.radius + cp.dy);
+        ctx.scale(cp.sx, cp.sy);
+        ctx.translate(-x, -(y + e.radius));
+        ctx.globalAlpha *= cp.alpha;
+        // The world's clock is stopped; the star of the show keeps breathing.
+        clock += this.cinematic ? this.cinematic.t : 0;
+      }
       if (e.def.palette) {
-        // During the intro the boss rises out of the floor.
-        const s = e.introScale === undefined ? 1 : e.introScale;
-        if (s < 1) {
-          ctx.translate(x, y + e.radius);
-          ctx.scale(0.4 + s * 0.6, s);
-          ctx.translate(-x, -(y + e.radius));
-          ctx.globalAlpha = 0.3 + s * 0.7;
-        }
         this.drawBossForm(ctx, e, x, y, body);
       } else {
         // Every ordinary creature now has its own silhouette and its own
         // attack animation, both driven from js/art.js.
-        Art.drawEnemy(ctx, e, x, y, this.time, body);
+        Art.drawEnemy(ctx, e, x, y, clock, body);
       }
 
       ctx.restore();
@@ -3800,10 +3828,11 @@ class Game {
     // Blit the pre-rendered falloff instead of building a gradient per light
     // per frame — same look, a fraction of the cost, and it scales with the
     // torch count rather than fighting it.
+    const z = this.camZoom;
     const cut = (wx, wy, radius, strength = 1) => {
-      const sx = (wx - this.cam.x + this.fx.shakeX) / 2;
-      const sy = (wy - this.cam.y + this.fx.shakeY) / 2;
-      const r = radius / 2;
+      const sx = ((wx - this.cam.x + this.fx.shakeX - this.vw / 2) * z + this.vw / 2) / 2;
+      const sy = ((wy - this.cam.y + this.fx.shakeY - this.vh / 2) * z + this.vh / 2) / 2;
+      const r = radius * z / 2;
       if (sx < -r || sx > W + r || sy < -r || sy > H + r) return;
       l.globalAlpha = strength;
       l.drawImage(this.glow, sx - r, sy - r, r * 2, r * 2);
@@ -3828,6 +3857,13 @@ class Game {
     for (const z of this.zones) cut(z.x, z.y, z.radius * 2.2, 0.45);
     for (const m of this.impacts) cut(m.x, m.y, m.radius * 2.2, 0.5);
     if (this.boss) cut(this.boss.x, this.boss.y, 320, 0.7);
+    // A cinematic lights its subject, and where it shows off.
+    const cine = this.cinematic;
+    if (cine) {
+      const pose = cine.pose;
+      cut(cine.home.x + pose.dx, cine.home.y + pose.dy, 380, 0.85);
+      if (cine.spot) cut(cine.spot.x, cine.spot.y, 300, 0.6);
+    }
 
     l.globalCompositeOperation = 'source-over';
 

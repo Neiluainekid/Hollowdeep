@@ -60,6 +60,12 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
+  <!-- Update 5.0: skips a boss or miniboss opening. Shown only while one plays;
+       sits above the touch layer so a tap on it is never a stick or a parry. -->
+  <button id="skipBtn" class="cine-skip hidden" type="button" aria-label="Skip the boss introduction">
+    Skip <span aria-hidden="true">▸▸</span>
+  </button>
+
   <!-- ============ TITLE / CLASS SELECT ============ -->
   <div id="title" class="screen">
     <div class="title-inner">
@@ -290,6 +296,7 @@
 <script src="js/bosses3.js"></script>
 <script src="js/bosses4.js"></script>
 <script src="js/dialogue.js"></script>
+<script src="js/cinematics.js"></script>
 <script src="js/platform.js"></script>
 <script src="js/touch.js"></script>
 <script src="js/audio.js"></script>

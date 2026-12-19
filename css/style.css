@@ -464,6 +464,31 @@ body.touch-mode .prompt{
 }
 body.touch-mode .toast{top:42px;font-size:12px;padding:7px 14px;max-width:70vw;text-align:center}
 
+/* ---------------- Update 5.0: boss openings ----------------
+   While one plays, the HUD and the touch buttons step aside (the letterbox
+   is drawn on the canvas) and SKIP takes the top-left corner, inside the
+   top bar. The touch zones stay live: a tap anywhere also skips. */
+#hud,.tcluster,.ttop{transition:opacity .3s ease-out}
+/* Out fast (SKIP takes the corner at once), back in gently. */
+#stage.cinematic #hud{opacity:0;transition-duration:.1s}
+#stage.cinematic .tcluster,#stage.cinematic .ttop{opacity:0;pointer-events:none;transition-duration:.1s}
+#stage.cinematic .tcluster .tb,#stage.cinematic .ttop .ts{pointer-events:none}
+.cine-skip{
+  position:absolute;z-index:15;
+  top:calc(12px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));
+  min-width:96px;min-height:44px;padding:0 18px;border-radius:8px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  font:700 13px system-ui,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#f0e6d2;
+  background:rgba(14,12,20,.78);border:1px solid rgba(232,226,212,.45);
+  animation:skipIn .35s ease-out;touch-action:manipulation;
+}
+.cine-skip span{font-size:12px;letter-spacing:-1px;color:var(--gold)}
+.cine-skip:hover{background:rgba(226,179,74,.22);border-color:var(--gold)}
+.cine-skip:active{transform:scale(.96)}
+.cine-skip:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+@keyframes skipIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cine-skip{animation:none}}
+
 /* Hold the phone sideways. */
 #rotate{display:none}
 @media (orientation:portrait){
