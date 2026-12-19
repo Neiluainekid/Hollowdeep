@@ -135,6 +135,10 @@ const MAPS = [
     gateLine: 'The command bunker. The Colonel is still giving orders. Press E when you are ready.',
     intro: 'Day-ZEE — The Fallen Base',
     companions: ['disgraced', 'switcher', 'medic', 'sergeant', 'dunn', 'hazel', 'dockhand'],
+    /* Update 5.0: the secret companion. Break all three purple shrines and
+       Grumpy Joe rides in where the last keeper falls. He takes John
+       Space's place: a stage with one has no John (Dungeon, Game.updateGrumpyJoe). */
+    purpleCompanion: 'grumpyjoe',
     music: 'dayzee',
     regions: [
       { name: 'Checkpoint Alpha', floor: '#55554d', wall: '#2b2a24', accent: '#7c786a' },

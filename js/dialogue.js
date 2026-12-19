@@ -251,6 +251,25 @@ const COMPANION_LINES = {
     playerLow: ['Man overboard! Get back!', 'I will drag it off you!'],
     skill: ['ANCHOR!', 'Get OVER here!', 'Heave ho!'],
   },
+  // The secret one. `arrive` and `waiting` are his alone: riding in, and
+  // standing about until you ask him along.
+  grumpyjoe: {
+    arrive: ['Three of them, and you left the mess for me. Typical.', 'Rode all the way out here for this? Fine. FINE.'],
+    waiting: ['Well? You gonna ask, or do I stand here all day?', 'I ain\'t getting any younger. Or thinner.',
+      'Press the button, kid. E. It\'s E.'],
+    join: ['Get behind me. And stay there.', 'Fine. I\'ll keep you alive. Don\'t make it hard.'],
+    idle: ['My knees hate this base.', 'Back in my day the dead stayed put.', 'Quit wandering. I can\'t cover you over there.',
+      'I had a horse once. Smarter than you. No offence.', 'Hot. Dusty. Full of zombies. Just like home.'],
+    fight: ['Behind me!', 'Draw.', 'Here they come. Ugh.'],
+    kill: ['Next.', 'Stay down.', 'Six for six.', 'Should\'ve walked away.'],
+    hurt: ['That\'s gonna bruise. Under the bruise.', 'I can take it. Don\'t make me prove it.'],
+    level: ['Faster on the draw. Still grumpy.', 'Huh. Not bad.'],
+    boss: ['Big one. I\'ll stand in front. Obviously.', 'That\'s a lot of target. Good.'],
+    fountain: ['Water. Wish it was coffee.'],
+    gear: ['Doesn\'t fit. I\'ll wear it anyway.'],
+    playerLow: ['Get BEHIND me, kid!', 'Back off and let the fat man work!'],
+    skill: ['EAGLE\'S EYE!', 'Nobody move. Everybody\'s hit.', 'Fan the hammer!'],
+  },
 };
 
 /* Anyone without a line of their own for a moment says one of these. */

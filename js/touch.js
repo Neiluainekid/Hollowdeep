@@ -438,7 +438,7 @@ class TouchControls {
     // USE glows only when there is something to use — and reads REVIVE
     // over a downed companion.
     const downed = !!g.nearbyDowned();
-    const can = downed || !!(g.nearbyProp() || g.nearbyJohn());
+    const can = downed || !!(g.nearbyProp() || g.nearbyJohn() || g.nearbyJoe());
     if (this._use !== can) { this._use = can; this.btn.use.classList.toggle('ready', can); }
     if (this._revive !== downed) {
       this._revive = downed;

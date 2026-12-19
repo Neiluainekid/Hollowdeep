@@ -157,6 +157,33 @@ its own Forgotten Shrine boons.
   not caged and does not count. A run saved before 5.0 keeps every cage it
   already had, and its maps are topped up to five with the new ones.
 
+### Grumpy Joe
+
+- **A secret companion for Day-ZEE, in John Space's place.** John Space no
+  longer appears in Day-ZEE. Instead, break every red shrine, then all three
+  **purple shrines**, and kill the three minibosses they wake: a couple of
+  seconds after the last one falls, **Grumpy Joe** rides in on a cloud of
+  dust where it died, says his piece, and waits. Press **`E`** beside him
+  (USE on a phone) and he joins you — no cage, no trial, once per run. He is
+  not a cage and does not count towards the five.
+- **A fat but fast-firing cowboy: 1000 HP, 100 damage a shot, three shots a
+  second** from a revolver he fans the hammer of (levels and gear scale it
+  like any companion's).
+- **Bodyguard.** He does not chase anything: he plants himself a step out
+  from you, between you and whatever is coming, and shoots it from there.
+  Enemies within about four tiles of him go for him instead of you (bosses
+  and minibosses excepted, as with Brother Ossian's Bulwark).
+- **Eagle's Eye** (every 20 s): every enemy in a **10×10-tile square**
+  around him is shot at once, **every shot a guaranteed critical** —
+  bosses and minibosses included. The square and the tracers flash up when
+  he does it.
+- He does everything the others do: levels, gear and Modifier, talks (and
+  grumbles while he waits), dodges, goes down and gets revived, and shows in
+  the party bar as **Y**.
+- **Saves.** Whether he has arrived, is waiting (and where) or has joined
+  survives a save. A Day-ZEE run saved before this keeps its John Space, and
+  Grumpy Joe does not come to that one.
+
 ### Tanker
 
 - **Ricochet is gone for good.** The Riot Shield's Brace Mode wheel now holds
@@ -280,7 +307,7 @@ still throws the Smoke Bomb.)
   saves them once, gold rings make their kills pay you more…). The
   inventory card says exactly what a ring will do for whoever you are
   dressing.
-- **Over 100 lines of dialogue** (469 in all since 5.0) in `js/dialogue.js`.
+- **Over 100 lines of dialogue** (501 in all since 5.0) in `js/dialogue.js`.
   Companions speak in a bubble when they join, when it goes quiet, when a
   fight starts or drags on, on kills, when they are hurt, when *you* are
   low, when they level, when a boss appears, in the arena, after a boss
@@ -673,7 +700,8 @@ They are found locked in cages and freed with `E`. The Disgraced One and
 Switcher can turn up in every stage, the others only in their own (below).
 Since 5.0 **no map has more than 5 cages**: each run draws five from the
 map's list, so you meet a different five each time. John Space is not caged,
-does not count, and decides for himself.
+does not count, and decides for himself. Since 5.0 he no longer appears in
+Day-ZEE: **Grumpy Joe** comes there instead (below), and is not caged either.
 They are persistent — no expiry timer — they pull attacks off you, and
 **drinking from a fountain heals every companion with you** (and revives any
 that are down), which is the reason to save a fountain rather than sip it the
@@ -706,6 +734,7 @@ you, and circle their target between blows. Each one's health shows in the
 | **Cpl. Dunn** *(Day-ZEE)* | 200 | Engineer; a nail gun. **Sentry Drop** — a sentry gun that fires on its own for 12 s |
 | **Officer Kyte** *(Day-ZEE)* | 180 | Crowd control; a slowing foam gun. **Quarantine Foam** — a crowd is stuck fast and slowed |
 | **Dockhand Lou** *(Day-ZEE)* | 360 | Tank. **Anchor Hook** — drags an enemy to him, stunned, usually the one on you |
+| **Grumpy Joe** *(Day-ZEE, secret)* | 1000 | Bodyguard; a revolver, 3 shots a second at 100. **Eagle's Eye** — every enemy within a 10×10-tile square, every shot a critical |
 
 Companions **level up** from kills (the full kill if they landed it, a share of
 any kill nearby), gaining health and damage each level. They wear gear in the
@@ -745,6 +774,23 @@ you know he is Someone. What he becomes is entirely your choice:
   gold **HEAVY** can, and parrying it starts a **parry chain**: two to four
   follow-up heavies, each faster than the last, every one of which has to be
   parried. Break the chain and he reels, and 15 seconds come off the clock.
+
+### Grumpy Joe
+
+The secret companion of **Day-ZEE**, where he replaces John Space. Break all
+three purple shrines and kill their minibosses; when the last one falls, Grumpy
+Joe rides in where it died and waits for you. Press **`E`** beside him and he
+joins — no cage, no trial, once per run, and he does not count towards the
+cage limit.
+
+- **1000 HP**, a revolver: **100 damage a shot, 3 shots a second**.
+- **He stays in front of you**: a step out from you, toward the threat, and
+  anything close to him (about four tiles) turns on him instead of you.
+- **Eagle's Eye**, every 20 seconds: every enemy in a 10×10-tile (340×340 px)
+  square around him takes a shot, each a guaranteed critical.
+
+A Day-ZEE run saved before he was added keeps its John Space, and he does not
+come to that run.
 
 ### The rhythm break
 

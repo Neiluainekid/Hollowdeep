@@ -41,11 +41,13 @@ class Room {
 
 class Dungeon {
   /* `opts.legacyCages`: rebuild a save made before Update 5.0 exactly as it
-     was made, every cage it had still standing (see placeStageCages). */
+     was made, every cage it had still standing (see placeStageCages).
+     `opts.legacyJohn`: a save made before Grumpy Joe keeps its John Space. */
   constructor(seed, map = MAPS[0], opts = {}) {
     this.seed = seed;
     this.map = map;
     this.legacyCages = !!opts.legacyCages;
+    this.legacyJohn = !!opts.legacyJohn;
     this.regions = map.regions;
     this.rng = U.rng(seed);
     this.w = map.w;
@@ -61,6 +63,12 @@ class Dungeon {
     this.props = [];
     this.sealTiles = [];
     this.generate();
+    /* Update 5.0: a stage with a purple-shrine companion (Grumpy Joe in
+       Day-ZEE) has no John Space. His spot is still drawn above, on the
+       same stream as ever, so nothing else moves; it is just left empty. */
+    this.purpleCompanion = map.purpleCompanion && COMPANIONS[map.purpleCompanion] && !this.legacyJohn
+      ? map.purpleCompanion : null;
+    if (this.purpleCompanion) this.johnSpot = null;
   }
 
   idx(tx, ty) { return ty * this.w + tx; }

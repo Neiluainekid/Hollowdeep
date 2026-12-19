@@ -1783,6 +1783,8 @@ Art.figs = {
   slab: Art.fig.def({ sh: -0.35, sx: 0.55, hx: 0.3, hip: 0.5, ground: 1.05, arm: 0.62, armW: 0.32, legW: 0.32, hand: 0.34, foot: 0.2, stride: 0.45 }),
   lean: Art.fig.def({ sx: 0.35, hx: 0.26, hip: 0.5, ground: 1.1, arm: 0.62, armW: 0.24, legW: 0.28, hand: 0.24 }),
   ally: Art.fig.def({ sh: -0.6, sx: 0.48, hx: 0.26, hip: 0.45, ground: 1.15, arm: 0.5, armW: 0.24, legW: 0.28, hand: 0.2 }),
+  // Grumpy Joe: broad, short in the leg, and he waddles.
+  stout: Art.fig.def({ sh: -0.55, sx: 0.58, hx: 0.34, hip: 0.42, ground: 1.08, arm: 0.48, armW: 0.3, legW: 0.34, hand: 0.22, foot: 0.2, stride: 0.36, bob: 0.08 }),
 };
 
 /* Day-ZEE looks. A null skin or shirt is the creature's own colour; the
@@ -2093,12 +2095,14 @@ Art.ally = {
     dunn: { weapon: 'pistol', helmet: '#ffc94a', band: '#4a3a14' },
     hazel: { weapon: 'rifle', mask: '#3c4a1a', tank: '#e8f06a' },
     dockhand: { weapon: 'blade', blade: '#8a96a4', glow: '#5a6a7c', anchor: true, band: '#b03a2f' },
+    // The secret one: a fat cowboy fanning the hammer of his revolver.
+    grumpyjoe: { weapon: 'revolver', fig: 'stout', belly: true, hat: '#6a4626', stache: '#3a2818', brow: true, arm: '#a8743a' },
   },
 
   figure(ctx, e, s, look, cursed) {
     const r = s.r, F = Art.fig, A = F.A;
     F.look = look;
-    F.begin(ctx, e, s, Art.figs.ally, look.arm && !cursed ? look.arm : s.dark, Art.ally.SKIN, s.dark);
+    F.begin(ctx, e, s, Art.figs[look.fig] || Art.figs.ally, look.arm && !cursed ? look.arm : s.dark, Art.ally.SKIN, s.dark);
     // How far into a strike: a companion's own swing timer, or the enemy
     // attack phases when it has turned.
     let k = -1;
@@ -2133,6 +2137,16 @@ Art.ally = {
         F.hold(1, r * 0.75, r * 0.55); F.hold(0, r * 0.45, r * 0.6);
       } else {
         F.hold(1, R.sx[1] + ax * R.reach * (0.92 - 0.15 * kick), R.sy[1] + ay * R.reach - kick * r * 0.15);
+      }
+    } else if (w === 'revolver') {
+      // Gun hand out at the aim; the other hand fans the hammer, sweeping
+      // across the gun on every shot.
+      const kick = k > 0 && !cursed ? k : 0;
+      const gx = R.sx[1] + ax * R.reach * (0.9 - 0.12 * kick), gy = R.sy[1] + ay * R.reach - kick * r * 0.22;
+      F.hold(1, gx, gy);
+      if (e.fighting || kick > 0) {
+        const fan = !cursed && e.swingK >= 0 ? Math.sin(e.swingK * Math.PI) : 0;
+        F.hold(0, gx - r * (0.45 - 0.3 * fan), gy - r * (0.3 - 0.12 * fan));
       }
     } else if (w === 'staff') {
       // A long haft in both hands, planted; raised high on the skill, jabbed on a strike.
@@ -2189,6 +2203,22 @@ Art.ally = {
       ctx.fillStyle = '#2a2a2e'; ctx.fillRect(0, -2, r * 0.75, 3.4);
       ctx.restore();
       F.fist(ctx, 1, Art.ally.SKIN);
+    } else if (w === 'revolver') {
+      const kick = k > 0 && !cursed ? k : 0;
+      ctx.save();
+      ctx.translate(L.ex, L.ey);
+      ctx.rotate(Math.atan2(ay, ax) - kick * 0.35);
+      ctx.fillStyle = '#3a3a40'; ctx.fillRect(0, -1.7, r * 0.72, 3.4);       // barrel
+      ctx.fillStyle = '#5a5a62'; ctx.fillRect(r * 0.02, -2.8, r * 0.26, 5.6); // cylinder
+      ctx.fillStyle = '#6a4626'; ctx.fillRect(-r * 0.12, 0, r * 0.16, r * 0.3); // grip
+      if (kick > 0.4) {
+        ctx.fillStyle = '#ffe3a0';
+        ctx.shadowBlur = 10; ctx.shadowColor = '#ffb347';
+        ctx.beginPath(); ctx.arc(r * 0.8, 0, r * 0.16 * kick, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      F.fist(ctx, 1, Art.ally.SKIN);
+      if (!F.st.free[0]) F.fist(ctx, 0, Art.ally.SKIN);
     } else if (w === 'staff') {
       // The haft through both fists, and its head: a spade or an orb.
       const H = R.arm[0];
@@ -2274,6 +2304,14 @@ Art.ally = {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    if (o.belly) {
+      // Grumpy Joe: a belly over the belt, a second revolver at the hip.
+      ctx.fillStyle = s.body;
+      ctx.beginPath(); ctx.ellipse(r * 0.08, -r * 0.12, r * 0.8, r * 0.66, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3a2416'; ctx.fillRect(-r * 0.72, r * 0.3, r * 1.5, r * 0.17);
+      ctx.fillStyle = '#e8c060'; ctx.fillRect(r * 0.0, r * 0.28, r * 0.2, r * 0.21);
+      ctx.fillStyle = '#5a3a20'; ctx.fillRect(-r * 0.7, r * 0.42, r * 0.22, r * 0.36);
+    }
     if (o.tank) { ctx.fillStyle = o.tank; ctx.fillRect(-r * 0.78, -r * 0.8, r * 0.3, r * 0.95); }
     if (o.pauldrons) { ctx.fillStyle = o.pauldrons; ctx.fillRect(-r * 0.68, -r * 0.92, r * 1.36, r * 0.42); }
     if (o.cross) {
@@ -2311,6 +2349,27 @@ Art.ally = {
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.ellipse(0, top - r * 0.62, r * 0.6, r * 0.2, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+    if (o.hat) {
+      // A cowboy hat: a wide brim and a dented crown.
+      ctx.fillStyle = o.hat;
+      ctx.beginPath(); ctx.ellipse(0, top - r * 0.32, r * 1.0, r * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.44, top - r * 0.32); ctx.lineTo(-r * 0.38, top - r * 0.92); ctx.lineTo(0, top - r * 0.78);
+      ctx.lineTo(r * 0.38, top - r * 0.92); ctx.lineTo(r * 0.44, top - r * 0.32); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#3a2416'; ctx.fillRect(-r * 0.42, top - r * 0.46, r * 0.84, r * 0.1);
+    }
+    if (o.stache) {
+      ctx.fillStyle = o.stache;
+      ctx.beginPath(); ctx.ellipse(r * 0.2, top + r * 0.2, r * 0.3, r * 0.08, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    if (o.brow && !cursed) {
+      // Grumpy, always: brows pulled down to the middle.
+      ctx.strokeStyle = 'rgba(30,20,14,.9)'; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.06, top - r * 0.22); ctx.lineTo(r * 0.12, top - r * 0.14);
+      ctx.moveTo(r * 0.44, top - r * 0.22); ctx.lineTo(r * 0.26, top - r * 0.14);
+      ctx.stroke();
     }
     if (o.mask) {
       // Officer Kyte's respirator: a dark snout and two lenses.

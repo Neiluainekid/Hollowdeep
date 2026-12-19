@@ -55,6 +55,7 @@ class Game {
     this.impacts = [];
     this.companions = [];
     this.johnSpace = null;
+    this.resetGrumpyJoe();
     this.roulette = { open: false, held: 0, slot: Seq.FIRST };
     this.trail = [];              // player breadcrumbs that followers track
     this.companionKinds = new Set();   // one of each kind per dungeon
@@ -306,12 +307,14 @@ class Game {
     this.companions = [];
     this.companionKinds = new Set();
     this.johnSpace = null;
+    this.resetGrumpyJoe();
     this.trail = [];
     this.cinematic = null;
     this.speech = null;
     this.fx.clear();
     // A save from before Update 5.0 is rebuilt with every cage it had.
-    this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def, { legacyCages: !!opts.legacyCages });
+    this.dungeon = new Dungeon(Seq.get(this.mapSeeds, this.mapNumber), def,
+      { legacyCages: !!opts.legacyCages, legacyJohn: !!opts.legacyJohn });
     this.exploreCanvas = null;    // rebuilt lazily at the new map's size
 
     if (opts.fresh) {
@@ -409,6 +412,9 @@ class Game {
         // Update 5.0: built under the cage limit. A save without this is
         // older, and is rebuilt the old way (Dungeon.placeStageCages).
         ...(d.legacyCages ? {} : { cageLimit: Maps.CAGE_LIMIT }),
+        // Update 5.0: Grumpy Joe. A save without this is older and keeps
+        // its John Space (Dungeon opts.legacyJohn).
+        ...(d.legacyJohn ? {} : { joe: this.saveGrumpyJoe() }),
       },
       companions: this.companions.filter(c => !c.dead).map(c => c.serialize()),
     };
@@ -431,7 +437,8 @@ class Game {
 
     const player = Player.restore(data.player);
     const legacyCages = !(data.world && data.world.cageLimit);
-    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages });
+    const legacyJohn = !(data.world && data.world.joe);
+    this.loadMap(data.mapNumber || Maps.FIRST, { player, keepPosition: true, silent: true, legacyCages, legacyJohn });
 
     // Re-apply the deltas on top of the regenerated world.
     const w = data.world || {};
@@ -461,6 +468,7 @@ class Game {
       if (m && m.type === 'merchant') m.stock = stock.filter(id => Gear.get(id));
     }
     this.companionKinds = new Set(w.companionKinds || []);
+    if (w.joe) this.restoreGrumpyJoe(w.joe);
 
     // Companions come back at your side, with their levels and gear.
     for (const cd of data.companions || []) {
@@ -1098,6 +1106,8 @@ class Game {
       if (prop.guard && !prop.guard.dead) continue;
       prop.active = false;
       prop.used = true;
+      // Where this keeper fell: if it was the last, Grumpy Joe rides in there.
+      if (prop.guard) this.joeSpot = { x: prop.guard.x, y: prop.guard.y };
       this.fx.ring(prop.x, prop.y, 70, '#c050ff', 46);
       this.fx.spark(prop.x, prop.y, { count: 40, color: ['#c050ff', '#f0c8ff', '#ffffff'], speedMax: 320, lifeMax: 0.9, sizeMax: 5 });
       this.pickups.push(new Pickup('heart', prop.x, prop.y, 30));
@@ -1122,6 +1132,101 @@ class Game {
       : { type: def.bossType, name: def.bossName, hp: def.bossHp };
     const final = hard && def.purpleFinal ? def.purpleFinal : def.finalBoss || null;
     return { first, final, hard };
+  }
+
+  /* ---------------- Update 5.0: Grumpy Joe ----------------
+     The secret companion of a stage with `purpleCompanion` (Day-ZEE). Once
+     every purple-shrine miniboss is dead he rides in where the last one
+     fell, then waits there — untouchable, out of the fight — until E asks
+     him along. Once per stage, so once per run.
+
+       joeState  'none'     not here yet
+                 'waiting'  standing where he rode in (this.grumpyJoe)
+                 'joined'   one of your companions (or was)            */
+  resetGrumpyJoe() {
+    this.grumpyJoe = null;
+    this.joeState = 'none';
+    this.joeSpot = null;      // where the last purple keeper fell
+    this.joeDelay = GRUMPY_JOE.DELAY;
+  }
+
+  updateGrumpyJoe(dt) {
+    const kind = this.dungeon.purpleCompanion;
+    if (!kind) return;
+    const j = this.grumpyJoe;
+    if (j) { j.updateWaiting(dt, this); return; }
+    if (this.joeState !== 'none' || !this.purpleDone || this.bossActive) return;
+    this.joeDelay -= dt;
+    if (this.joeDelay > 0) return;
+    this.grumpyJoeArrives(kind);
+  }
+
+  grumpyJoeArrives(kind, at = null, quiet = false) {
+    // Where the last keeper fell; failing that, the last purple shrine.
+    const shrine = this.dungeon.props.filter(p => p.type === 'purpleshrine').pop();
+    const spot0 = at || this.joeSpot || (shrine ? { x: shrine.x, y: shrine.y } : { x: this.player.x, y: this.player.y });
+    const def = COMPANIONS[kind];
+    const spot = this.safeSpawnNear(spot0.x, spot0.y, 0, 0, def.radius + 2);
+    const c = new Companion(kind, spot.x, spot.y);
+    c.waiting = true;
+    this.grumpyJoe = c;
+    this.joeState = 'waiting';
+    if (quiet) return;
+    // The ride in: from a little way off, kicking up dust, in a straight line.
+    let from = null;
+    for (let i = 0; i < 8 && !from; i++) {
+      const a = U.rand(0, Math.PI * 2);
+      const fx = spot.x + Math.cos(a) * GRUMPY_JOE.RIDE, fy = spot.y + Math.sin(a) * GRUMPY_JOE.RIDE;
+      if (!this.dungeon.isSolidAt(fx, fy) && Follow.clear(this.dungeon, fx, fy, spot.x, spot.y, def.radius)) from = { x: fx, y: fy };
+    }
+    if (from) {
+      c.x = from.x; c.y = from.y;
+      c.arrive = { t: 0, dur: GRUMPY_JOE.RIDE_TIME, fx: from.x, fy: from.y, tx: spot.x, ty: spot.y };
+    } else {
+      c.arrive = { t: 0, dur: 0.01, fx: spot.x, fy: spot.y, tx: spot.x, ty: spot.y };
+    }
+    this.fx.addShake(4);
+    this.audio.blip(150, 0.4, 0.12, 'sawtooth');
+    this.toast(`Hoofbeats. ${def.name} rides in where the last keeper fell. Find him and press E.`, 6);
+    this.hudCache.prompt = null;
+  }
+
+  // Grumpy Joe, waiting and within reach: E asks him along.
+  nearbyJoe() {
+    const j = this.grumpyJoe;
+    if (!j || j.arrive) return null;
+    return U.dist(this.player.x, this.player.y, j.x, j.y) < GRUMPY_JOE.REACH + j.radius ? j : null;
+  }
+
+  grumpyJoeJoins(c) {
+    c.waiting = false;
+    c.idleT = 0; c.idleNext = U.rand(18, 34);
+    this.grumpyJoe = null;
+    this.joeState = 'joined';
+    this.companionKinds.add(c.kind);
+    this.companions.push(c);
+    this.fx.ring(c.x, c.y, 50, c.def.color, 36);
+    this.fx.spark(c.x, c.y, { count: 30, color: [c.def.color, '#ffffff'], speedMax: 260, lifeMax: 0.8, sizeMax: 4 });
+    this.fx.text(c.x, c.y - 44, 'GRUMPY JOE JOINS YOU', c.def.color, 19);
+    this.toast(`${c.def.name} joins you. ${c.def.blurb}`, 6);
+    this.audio.summon();
+    c.say('join', this, 1, true);
+    this.hudCache.prompt = null;
+  }
+
+  saveGrumpyJoe() {
+    const j = this.grumpyJoe;
+    const at = j ? (j.arrive ? { x: j.arrive.tx, y: j.arrive.ty } : { x: j.x, y: j.y }) : this.joeSpot;
+    return { state: this.joeState, ...(at ? { x: Math.round(at.x), y: Math.round(at.y) } : {}) };
+  }
+
+  restoreGrumpyJoe(saved) {
+    const kind = this.dungeon.purpleCompanion;
+    if (!kind) return;
+    const at = Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { x: saved.x, y: saved.y } : null;
+    if (saved.state === 'joined') { this.joeState = 'joined'; return; }
+    if (at) this.joeSpot = at;
+    if (saved.state === 'waiting') this.grumpyJoeArrives(kind, at, true);
   }
 
   // John Space, still neutral and within reach: E is how you provoke him.
@@ -1172,6 +1277,8 @@ class Game {
     if (this.state !== 'playing' || this.cinematic) return;
     const john = this.nearbyJohn();
     if (john) { john.startTrial(this); this.hudCache.prompt = null; return; }
+    const joe = this.nearbyJoe();
+    if (joe) { this.grumpyJoeJoins(joe); return; }
     const prop = this.nearbyProp();
     if (!prop) return;
     const p = this.player;
@@ -2208,6 +2315,7 @@ class Game {
     this.updateRedShrines();
     this.updateCorruptShrines();
     this.updatePurpleShrines();
+    this.updateGrumpyJoe(dt);
     this.fx.update(dt);
     this.dungeon.markExplored(this.player.x, this.player.y, 9);
 
@@ -2335,10 +2443,11 @@ class Game {
     const live = this.state === 'playing' && !this.cinematic;
     const downed = live ? this.nearbyDowned() : null;
     const john = live && !downed ? this.nearbyJohn() : null;
-    const prop = live && !downed && !john ? this.nearbyProp() : null;
+    const joe = live && !downed && !john ? this.nearbyJoe() : null;
+    const prop = live && !downed && !john && !joe ? this.nearbyProp() : null;
     const promptEl = document.getElementById('prompt');
     const key = downed ? 'revive:' + downed.kind + ':' + this.reviveKeyName()
-      : john ? 'john' : prop ? prop.type + (prop.rich ? '+' : '') + this.shrinesDown : '';
+      : john ? 'john' : joe ? 'joe' : prop ? prop.type + (prop.rich ? '+' : '') + this.shrinesDown : '';
     if (cache.prompt !== key) {
       cache.prompt = key;
       const btn = this.touch && this.touch.active ? 'TAP' : 'E';
@@ -2348,6 +2457,9 @@ class Game {
         promptEl.classList.remove('hidden');
       } else if (john) {
         promptEl.innerHTML = `<b>${btn}</b> — provoke <b>John Space</b> (survive 2:00 without hitting back)`;
+        promptEl.classList.remove('hidden');
+      } else if (joe) {
+        promptEl.innerHTML = `<b>${btn}</b> — ask <b>${joe.def.name}</b> to ride with you`;
         promptEl.classList.remove('hidden');
       } else if (prop) {
         // Built lazily: an eager object literal would evaluate every branch,
@@ -2477,6 +2589,7 @@ class Game {
     this.drawEnemies(ctx);
     for (const m of this.minions) m.draw(ctx);
     for (const c of this.companions) c.draw(ctx, this.time);
+    if (this.grumpyJoe) this.grumpyJoe.draw(ctx, this.time);
     this.drawPlayer(ctx);
     if (this.touch && !this.cinematic) this.touch.drawCrosshair(ctx, this.time);
     for (const pr of this.projectiles) pr.draw(ctx);

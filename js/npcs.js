@@ -25,7 +25,9 @@
    dodge telegraphed blows (DODGE), pick their fights and their footing
    better (TACTICS), and wear a Modifier like yours. And ten more: four in
    Tripolisis, three in Sarapolis, three in Day-ZEE (each map's list is in
-   js/maps.js), with no more than five caged on any one map. */
+   js/maps.js), with no more than five caged on any one map. And one more
+   that is never caged: Grumpy Joe takes John Space's place in Day-ZEE and
+   rides in once every purple-shrine miniboss there is dead. */
 'use strict';
 
 /* ------------------------------------------------------------------ */
@@ -150,6 +152,14 @@ const TACTICS = {
   LOW_HP: 0.35,        // below this a shooter backs off further
   STRAFE: 0.8,         // circling speed, as a share of their speed
   ORBIT_FLIP: [2.5, 5],
+};
+
+/* Update 5.0: Grumpy Joe's arrival (Game.updateGrumpyJoe). */
+const GRUMPY_JOE = {
+  DELAY: 2.5,        // seconds after the last purple keeper falls
+  RIDE: 240,         // how far off he rides in from
+  RIDE_TIME: 1.3,
+  REACH: 70,         // how close you stand to ask him along (from his edge)
 };
 
 const COMPANIONS = {
@@ -368,6 +378,29 @@ const COMPANIONS = {
     skill: { id: 'anchorHook', name: 'Anchor Hook', cd: 9, desc: 'Hurls his anchor at an enemy and drags it to him, stunned — usually the one on you.' },
     blurb: 'Worked the Dry Dock. Still has the anchor. Still has the arm for it.',
   },
+
+  /* ---------------- Update 5.0: the secret one ----------------
+     Grumpy Joe is never caged (no `maps` key, in no map's `companions`
+     list). A map whose `purpleCompanion` names him has no John Space; he
+     rides in where the last purple-shrine miniboss falls and joins with E
+     (Game.updateGrumpyJoe). He stands between you and the fight
+     (`bodyguard`), and enemies close to him go for him instead of you. */
+  grumpyjoe: {
+    id: 'grumpyjoe',
+    glyph: 'Y',
+    name: 'Grumpy Joe',
+    hp: 1000, speed: 120, radius: 18,
+    damage: 100, hitCd: 0.6, reach: 50, arc: 1.6,
+    color: '#d89a4a', dark: '#4a2e16',
+    // Fan-the-hammer: three shots a second, 100 apiece.
+    ranged: { range: 380, cd: 1 / 3, speed: 820, damage: 100, color: '#ffe3a0' },
+    // Where he stands: this far out from you, toward the threat.
+    bodyguard: { dist: 64, heel: 70, taunt: 150 },
+    // Eagle's Eye: every target in a square this many pixels across, centred on him.
+    eagle: { size: 10 * TILE, flash: 0.45 },
+    skill: { id: 'eaglesEye', name: 'Eagle\'s Eye', cd: 20, desc: 'Shoots every enemy within 10×10 tiles of him — every shot a critical.' },
+    blurb: 'Fat, fast on the trigger, and not happy about any of it. Stands in front of you whether you like it or not.',
+  },
 };
 
 function companionXpNeeded(level) { return Math.round(40 + Math.pow(level, 1.5) * 30); }
@@ -447,6 +480,11 @@ class Companion {
     this.sentry = null;      // Cpl. Dunn's gun on the floor
     this.spring = null;      // Sister Verdigris's healing spring
     this.hookFx = null;      // Dockhand Lou's chain, for a moment
+    // Grumpy Joe: standing where he rode in until you ask him along
+    // (Game.updateGrumpyJoe), the ride in, and his Eagle's Eye on screen.
+    this.waiting = false;
+    this.arrive = null;
+    this.eagleFx = null;
   }
 
   // Standing, with you, and in the fight — not downed, not gone.
@@ -480,7 +518,11 @@ class Companion {
   // What the Grave-Keeper's Thralls hit with (Minion reads owner.minionPower).
   get minionPower() { return this.dmgMul; }
   // Enemies within this of a taunting companion turn on it (Enemy.pickFocus).
-  get tauntRange() { return this.guardT > 0 ? this.def.bulwark.range : 0; }
+  // Grumpy Joe's is always on, and shorter.
+  get tauntRange() {
+    if (this.guardT > 0) return this.def.bulwark.range;
+    return this.def.bodyguard ? this.def.bodyguard.taunt : 0;
+  }
 
   heal(n) {
     if (this.downed) return 0;   // a body needs reviving, not a bandage
@@ -585,9 +627,10 @@ class Companion {
     this.say('revived', game, 1, true);
   }
 
-  // One hit from this companion, crediting it for the kill.
-  strike(game, foe, dmg, knock = 220) {
-    const crit = U.chance(0.06 + this.gearCrit);
+  // One hit from this companion, crediting it for the kill. `sure`: a
+  // guaranteed critical (Grumpy Joe's Eagle's Eye).
+  strike(game, foe, dmg, knock = 220, sure = false) {
+    const crit = sure || U.chance(0.06 + this.gearCrit);
     if (this.bossDmg && foe.isHeavyweight) dmg *= 1 + this.bossDmg;
     if (this.execute && foe.hp / foe.maxHp < 0.33) dmg *= 1 + this.execute;
     foe.lastHitBy = this;
@@ -630,6 +673,7 @@ class Companion {
     this.clap = Math.max(0, this.clap - dt);
     this.guardT = Math.max(0, this.guardT - dt);
     if (this.hookFx) { this.hookFx.t -= dt; if (this.hookFx.t <= 0) this.hookFx = null; }
+    if (this.eagleFx) { this.eagleFx.t -= dt; if (this.eagleFx.t <= 0) this.eagleFx = null; }
     this.bob += dt * 6;
     if (this.gearRegen > 0) this.heal(this.gearRegen * dt);
     this.updateBarks(dt, game);
@@ -693,7 +737,10 @@ class Companion {
     if (support && this.skillCd <= 0) this.useSupport(game);
     else if (foe && this.skillCd <= 0) this.useSkill(game, foe);
 
-    if (foe && this.def.ranged) {
+    if (this.def.bodyguard) {
+      const v = this.guardStep(game, foe, dt);
+      ax = v.x; ay = v.y;
+    } else if (foe && this.def.ranged) {
       /* Shooters hold a distance, sidle while they wait to fire, and back
          off further when they are hurt. */
       const rg = this.def.ranged;
@@ -759,6 +806,99 @@ class Companion {
       this.orbit = -this.orbit;
       this.orbitT = U.rand(...TACTICS.ORBIT_FLIP);
     }
+  }
+
+  /* Grumpy Joe: he does not chase anything. He plants himself a step out
+     from you, on the line to the threat, and shoots it from there — so
+     whatever comes at you meets him first. No threat: he follows. */
+  guardStep(game, foe, dt) {
+    const bg = this.def.bodyguard;
+    const p = game.player;
+    if (!foe) return Follow.step(this, game, this.speed, bg.heel, dt);
+    const toFoe = U.angle(p.x, p.y, foe.x, foe.y);
+    const out = Math.min(bg.dist, U.dist(p.x, p.y, foe.x, foe.y) * 0.5);
+    let tx = p.x + Math.cos(toFoe) * out, ty = p.y + Math.sin(toFoe) * out;
+    // A wall where he wants to stand: tuck in at your side instead.
+    if (game.dungeon.isSolidAt(tx, ty)) { tx = p.x; ty = p.y; }
+    const d = U.dist(this.x, this.y, tx, ty);
+    let vx = 0, vy = 0;
+    if (d > 6) {
+      const a = U.angle(this.x, this.y, tx, ty);
+      const sp = this.speed * U.clamp(d / 50, 0.3, 1.5);
+      vx = Math.cos(a) * sp; vy = Math.sin(a) * sp;
+    }
+    const rg = this.def.ranged;
+    const ang = U.angle(this.x, this.y, foe.x, foe.y);
+    if (this.hitCd <= 0 && U.dist(this.x, this.y, foe.x, foe.y) < rg.range
+      && game.dungeon.lineOfSight(this.x, this.y, foe.x, foe.y)) {
+      this.hitCd = rg.cd;
+      this.shoot(game, ang, rg);
+    }
+    this.swingAngle = ang;   // he faces what he is guarding you from
+    return { x: vx, y: vy };
+  }
+
+  /* Eagle's Eye: every hostile target inside the square around him takes
+     a shot, each one a critical. False when the square is empty. */
+  eaglesEye(game) {
+    const ey = this.def.eagle;
+    // A shot's damage, levelled and geared like every other one of his.
+    const dmg = this.def.ranged.damage * this.dmgMul * this.skillMul;
+    const half = ey.size / 2;
+    const hits = [];
+    for (const e of game.enemyHash.query(this.x, this.y, half * Math.SQRT2 + 40, this._q)) {
+      if (!e.targetable) continue;
+      if (Math.abs(e.x - this.x) > half || Math.abs(e.y - this.y) > half) continue;
+      hits.push(e);
+    }
+    if (!hits.length) return false;
+    const fx = { t: ey.flash, max: ey.flash, x: this.x, y: this.y, half, lines: [] };
+    for (const e of hits) {
+      fx.lines.push({ x: e.x, y: e.y });
+      this.strike(game, e, dmg, 120, true);
+      game.fx.spark(e.x, e.y, { count: 6, color: ['#ffe3a0', '#ffffff'], speedMax: 160, lifeMax: 0.3, sizeMax: 3 });
+    }
+    this.eagleFx = fx;
+    this.swing = 0.3;
+    game.fx.text(this.x, this.y - 40, 'EAGLE\'S EYE', '#ffe3a0', 16);
+    game.fx.addShake(5);
+    for (let i = 0; i < Math.min(4, hits.length); i++) game.audio.gunshot();
+    return true;
+  }
+
+  /* While he waits where he rode in: the ride itself (dust behind him),
+     then standing about, grumbling now and then. Nothing hurts him and he
+     hurts nothing until he is with you. */
+  updateWaiting(dt, game) {
+    this.bob += dt * 6;
+    this.updateBarks(dt, game);
+    const ar = this.arrive;
+    if (ar) {
+      ar.t += dt;
+      const k = U.clamp(ar.t / ar.dur, 0, 1);
+      const e = 1 - (1 - k) * (1 - k);
+      const nx = U.lerp(ar.fx, ar.tx, e), ny = U.lerp(ar.fy, ar.ty, e);
+      this.vx = (nx - this.x) / Math.max(dt, 1e-3);
+      this.vy = (ny - this.y) / Math.max(dt, 1e-3);
+      this.x = nx; this.y = ny;
+      if (Math.random() < 0.6) {
+        game.fx.spark(this.x, this.y + this.radius, {
+          count: 2, color: ['#b89a72', '#8a7458'], speedMax: 60, lifeMax: 0.7, sizeMax: 5,
+        });
+      }
+      if (k >= 1) {
+        this.arrive = null;
+        this.vx = this.vy = 0;
+        game.fx.spark(this.x, this.y + this.radius, {
+          count: 26, color: ['#b89a72', '#8a7458', '#d8c4a0'], speedMax: 200, lifeMax: 0.9, sizeMax: 6,
+        });
+        this.say('arrive', game, 1, true);
+      }
+      return;
+    }
+    this.vx = this.vy = 0;
+    this.idleT += dt;
+    if (this.idleT > this.idleNext) { this.idleT = 0; this.idleNext = U.rand(10, 18); this.say('waiting', game, 1); }
   }
 
   /* Whom to fight: the nearest enemy near the player, but whatever is
@@ -977,7 +1117,10 @@ class Companion {
     const d = U.dist(this.x, this.y, foe.x, foe.y);
     const ang = U.angle(this.x, this.y, foe.x, foe.y);
     const sight = game.dungeon.lineOfSight(this.x, this.y, foe.x, foe.y);
-    if (s.id === 'boneBulwark') {
+    if (s.id === 'eaglesEye') {
+      // Grumpy Joe: only worth it with something in the square.
+      if (!this.eaglesEye(game)) return false;
+    } else if (s.id === 'boneBulwark') {
       // Brother Ossian: worth it once something is close to him or to you.
       const near = game.enemyHash.query(this.x, this.y, this.def.bulwark.range, this._q).filter(e => e.targetable).length;
       if (near < 1 || d > 200) return false;
@@ -1504,6 +1647,22 @@ class Companion {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
+    // Grumpy Joe's Eagle's Eye: the square he covered, and a tracer to each target.
+    if (this.eagleFx) {
+      const f = this.eagleFx, k = f.t / f.max;
+      ctx.globalAlpha = 0.5 * k;
+      ctx.strokeStyle = '#ffe3a0';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(f.x - f.half, f.y - f.half, f.half * 2, f.half * 2);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.9 * k;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (const l of f.lines) { ctx.moveTo(this.x, y - r * 0.4); ctx.lineTo(l.x, l.y); }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     // Dockhand Lou's chain, out and back.
     if (this.hookFx) {
       ctx.globalAlpha = Math.min(1, this.hookFx.t / 0.15);
@@ -1535,7 +1694,7 @@ class Companion {
     ctx.fillStyle = 'rgba(232,226,212,.55)';
     ctx.font = '9px system-ui';
     ctx.textAlign = 'center';
-    ctx.fillText(`${this.def.name} · Lv ${this.level}`, this.x, y + r * 1.25 + 13);
+    ctx.fillText(this.waiting ? this.def.name : `${this.def.name} · Lv ${this.level}`, this.x, y + r * 1.25 + 13);
     ctx.restore();
     this.drawBark(ctx, this.x, top - r * 0.4);
   }
